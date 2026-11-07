@@ -1,6 +1,7 @@
 # Secrets and local data
 .env
 data/
+content/
 *.db
 *.db-wal
 *.db-shm

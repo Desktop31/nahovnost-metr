@@ -3,6 +3,7 @@
 .env
 .env.example
 data
+content
 __pycache__
 *.pyc
 .venv

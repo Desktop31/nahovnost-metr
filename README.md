@@ -68,6 +68,8 @@ Formát konfigurace (vzor je v `meters.example.json`):
 | `POST` | `/api/meters/{slug}/readings`          | token      | Uloží měření a volitelný `comment`.          |
 | `GET`  | `/api/meters/{slug}/readings`          | ne         | Nejnovější hodnota, body a statistiky.       |
 | `GET`  | `/api/meters/{slug}/readings/all`      | ne         | Všechna měření měřidla včetně komentářů.     |
+| `GET`  | `/api/emergency`                       | ne         | Obsah stránky `/emergency`.                  |
+| `GET`  | `/media/{path}`                        | ne         | Média z volume `content` (s range requesty). |
 | `GET`  | `/api/health`                          | ne         | Healthcheck včetně kontroly konfigurace.     |
 | `GET`  | `/docs`                                | ne         | Interaktivní OpenAPI dokumentace.            |
 
@@ -139,6 +141,46 @@ Token se po úspěšném zápisu uloží do `localStorage` prohlížeče pod kl�
 `nahovnost-token:<slug>`. Při dalším otevření je pole tokenu zakázané a vedle
 něj je tlačítko **Smazat uložený token**. Token se neposílá do prohlížeče ze
 serveru; uživatel ho zadává sám.
+
+## Emergency
+
+Na přehledu je velké červené tlačítko **EMERGENCY**, které vede na
+`/emergency`. Stránka zobrazuje velké dlaždice čtyř typů:
+
+- **hudba** – skladba stažená na server do volume `content`, přehrává se
+  v zacyklení a má play/pause,
+- **fotka** a **video** – otevřou se v modálním popupu; video používá nativní
+  přehrávač,
+- **odkaz** – otevře se v nové kartě.
+
+Obsah se needituje ve webovém rozhraní. Spravuje se příkazem v kontejneru;
+hudbu a videa stahuje `yt-dlp` do volume `content`. Fotky se nejprve zkopírují
+do kontejneru. Metadata (název, pořadí, odkazy) drží `/content/index.json`.
+
+```bash
+# Hudba a video přes yt-dlp
+docker exec -it nahovnost-metr python -m app.content music "https://..."
+docker exec -it nahovnost-metr python -m app.content video "https://..."
+
+# Odkaz a fotka
+docker exec -it nahovnost-metr python -m app.content link "https://..." --title "Název"
+docker cp foto.jpg nahovnost-metr:/tmp/foto.jpg
+docker exec -it nahovnost-metr python -m app.content photo /tmp/foto.jpg --title "Název"
+
+# Přehled a odebrání
+docker exec -it nahovnost-metr python -m app.content list
+docker exec -it nahovnost-metr python -m app.content remove <id>
+```
+
+Volitelné `--subtitle` doplní druhý řádek dlaždice. Pořadí dlaždic odpovídá
+pořadí v `index.json`; nové položky se přidávají na konec. Změny se projeví po
+obnovení stránky, server index čte při každém požadavku.
+
+`GET /api/emergency` vrací veřejný seznam položek s `url` a `thumb`; soubory
+jsou dostupné pod `/media/...`. Index ani cesty mimo `music/`, `video/`,
+`photo/` a `thumbs/` se neposílají. Video odpovídá na HTTP range requesty, takže
+lze přetáčet. Image obsahuje `ffmpeg`, `yt-dlp` a `Deno` (JavaScript runtime,
+který yt-dlp používá pro YouTube).
 
 ## Migrace starých databází
 
@@ -217,23 +259,36 @@ Poznámky:
 | ---------------- | ------------------- | ------------------------------------------- |
 | `METERS_CONFIG`  | `/data/meters.json` | Cesta ke konfiguraci měřidel.               |
 | `DB_PATH`        | `/data/readings.db` | Cesta k SQLite (v kontejneru).              |
+| `CONTENT_DIR`    | `/content`          | Volume s hudbou, videi, fotkami a odkazy.   |
 | `RETENTION_DAYS` | `30`                | Jak dlouho se data uchovávají.              |
 | `PORT`           | `8080`              | Port na hostiteli (řeší compose).           |
 
-Data i konfigurace jsou v pojmenovaném Docker volume `data`, takže přežijí
-restart i rebuild.
+Data jsou v hostitelském adresáři `${NM_HOME}/data`, obsah stránky
+`/emergency` v pojmenovaném Docker volume `content`. Obě přežijí restart i
+rebuild; `docker compose down -v` smaže volume `content` (a tím i stažená
+média), ale ne hostitelský adresář s databází. Mimo kontejner je výchozí
+`CONTENT_DIR` `data/content`.
 
 ## Vzhled
 
 Hlavní stránka je přehled všech měřidel s malými grafy; detail na `/m/{slug}`
 obsahuje velký graf, statistiky a komentáře. UI vychází z projektového design
 systému: Material 3 paleta jako CSS tokeny (`--color-*` v `:root` a `.dark`),
-Manrope pro nadpisy a čísla, Inter pro text, světlý režim jako výchozí a tmavý
-režim přes tlačítko v hlavičce. Fonty jsou self-hostované v
-`app/static/fonts` (licence SIL OFL).
+Manrope pro nadpisy a čísla, Inter pro text a volbu motivu v hlavičce
+(systémový podle nastavení zařízení, světlý nebo tmavý). Fonty jsou
+self-hostované v `app/static/fonts` (licence SIL OFL).
 
 Frontend zůstává bez build kroku, proto tokeny spotřebovává přímo CSS místo
 Tailwind `@theme`; nevzniká tím druhá sada hodnot.
+
+## Instalace jako aplikace
+
+Web je PWA: `manifest.json` a service worker `/sw.js` umožňují instalaci na
+plochu a základní offline režim. Manifest i ikony vycházejí z
+`app/static/logo.png`. Service worker obsluhuje statické soubory a navigaci
+network-first pro `/`, `/m/{slug}` i `/emergency`; API (`/api/`) a média
+záměrně necachuje, aby data nezastarávala. Pro inicializaci je potřeba HTTPS
+(nebo `localhost`).
 
 ## Vývoj bez Dockeru
 
@@ -243,14 +298,15 @@ source .venv/bin/activate
 pip install -r requirements-dev.txt
 
 METERS_CONFIG=data/meters.json DB_PATH=data/readings.db \
-  uvicorn app.main:app --reload
+  CONTENT_DIR=data/content uvicorn app.main:app --reload
 ```
 
 Při prvním spuštění se `data/meters.json` vytvoří automaticky; token vypíšete
-příkazem `cat data/meters.json`. Testy:
+příkazem `cat data/meters.json`. Pro stahování z YouTube nainstalujte také
+`ffmpeg` a Deno (>= 2.3); image je obsahuje. Testy:
 
 ```bash
-pytest -q
+python -m pytest -q
 ```
 
 ## Struktura
@@ -259,13 +315,19 @@ pytest -q
 app/
   main.py          FastAPI aplikace, autentizace, API
   config.py        načítání a validace meters.json
+  content.py       volume content, index a CLI (yt-dlp)
   import_legacy.py import staré jednoměřidlové SQLite DB
   db.py            SQLite schéma, zápis, dotazy, downsampling
   static/
-    index.html     přehled měřidel + detail
+    index.html     přehled měřidel, detail a emergency
     style.css      design tokeny, světlý a tmavý režim
-    app.js         routing, přehled, canvasové grafy, přepínání motivu
-    logo.png        logo v hlavičce
+    app.js         routing, grafy, emergency, přepínání motivu
+    manifest.json  PWA manifest
+    sw.js          service worker (offline shell, bez cache API)
+    icon-192.png   PWA a favicon
+    icon-180.png   Apple touch icon
+    icon-maskable-512.png  maskovatelná PWA ikona
+    logo.png        logo v hlavičce a zdroj ikon
     fonts/         Inter a Manrope (SIL OFL)
 meters.example.json
 Dockerfile
@@ -277,6 +339,9 @@ docker-compose.yml
 - Čtení (`/api/meters`, `/api/meters/{slug}/readings*`) je veřejné, protože ho
   používá dashboard a veřejný export. Zápis vyžaduje token daného měřidla.
 - Komentáře jsou součástí veřejných dat; neukládejte do nich citlivé údaje.
+- Obsah `/emergency` je veřejný: `GET /api/emergency` i soubory pod `/media/`
+  nevyžadují token. Do volume `content` neukládejte citlivé soubory. Odkazy
+  smí používat jen `http` a `https` a otevírají se s `noopener noreferrer`.
 - `meters.json` obsahuje tajné tokeny. Necommitujte ho a v produkci omezte
   přístup k volume. Aplikace ho při vytvoření nastaví na práva `600`.
 - Tokeny zadané ve formuláři se ukládají do `localStorage` prohlížeče. Na

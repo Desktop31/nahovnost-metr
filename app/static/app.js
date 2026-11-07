@@ -7,6 +7,7 @@
   const PAD = { top: 16, right: 16, bottom: 32, left: 48 };
   const MINI_PAD = { top: 10, right: 10, bottom: 8, left: 36 };
 
+  const isEmergency = /^\/emergency\/?$/.test(window.location.pathname);
   const pathMatch = window.location.pathname.match(/^\/m\/([^/]+)\/?$/);
   let currentSlug = null;
   if (pathMatch) {
@@ -21,6 +22,16 @@
   const el = {
     overviewView: document.getElementById("overview-view"),
     detailView: document.getElementById("detail-view"),
+    emergencyView: document.getElementById("emergency-view"),
+    emergencyGrid: document.getElementById("emergency-grid"),
+    emergencyStatus: document.getElementById("emergency-status"),
+    emergencyEmpty: document.getElementById("emergency-empty"),
+    emergencyAudio: document.getElementById("emergency-audio"),
+    mediaDialog: document.getElementById("media-dialog"),
+    mediaDialogTitle: document.getElementById("media-dialog-title"),
+    mediaDialogBody: document.getElementById("media-dialog-body"),
+    mediaDialogClose: document.getElementById("media-dialog-close"),
+    refreshLabel: document.getElementById("refresh-label"),
     meterGrid: document.getElementById("meter-grid"),
     meterCount: document.getElementById("meter-count"),
     overviewStatus: document.getElementById("overview-status"),
@@ -48,7 +59,7 @@
     lastRefresh: document.getElementById("last-refresh"),
     chart: document.getElementById("chart"),
     chartLive: document.getElementById("chart-live"),
-    themeToggle: document.getElementById("theme-toggle"),
+    themeSelect: document.getElementById("theme-select"),
     addToggle: document.getElementById("add-toggle"),
     addPanel: document.getElementById("add-panel"),
     addClose: document.getElementById("add-close"),
@@ -73,6 +84,8 @@
   let currentMeterMeta = null;
   let lastSelectedMeter = null;
   let refreshView = async () => {};
+  let emergencyItems = [];
+  let emergencyPlayingId = null;
 
   const state = {
     points: [],
@@ -254,29 +267,47 @@
 
   /* --------------------------------------------------------------- theme */
 
-  function isDark() {
-    return document.documentElement.classList.contains("dark");
-  }
+  const themeQuery = window.matchMedia("(prefers-color-scheme: dark)");
 
-  function syncThemeButton() {
-    const dark = isDark();
-    el.themeToggle.setAttribute("aria-pressed", String(dark));
-    el.themeToggle.textContent = dark ? "Světlý režim" : "Tmavý režim";
-  }
-
-  function applyTheme(dark) {
-    document.documentElement.classList.toggle("dark", dark);
+  function storedTheme() {
     try {
-      localStorage.setItem(THEME_KEY, dark ? "dark" : "light");
+      const value = localStorage.getItem(THEME_KEY);
+      return value === "light" || value === "dark" ? value : "system";
     } catch (error) {
-      /* keep the toggle working without persistence */
+      return "system";
     }
-    syncThemeButton();
+  }
+
+  function prefersDark() {
+    return themeQuery.matches;
+  }
+
+  function syncThemeSelect(mode = storedTheme()) {
+    el.themeSelect.value = mode;
+  }
+
+  function applyTheme(mode, persist = true) {
+    const dark = mode === "dark" || (mode === "system" && prefersDark());
+    document.documentElement.classList.toggle("dark", dark);
+    if (persist) {
+      try {
+        localStorage.setItem(THEME_KEY, mode);
+      } catch (error) {
+        /* keep the theme working without persistence */
+      }
+    }
+    syncThemeSelect(mode);
     readTokens();
     activeRedraw();
   }
 
-  el.themeToggle.addEventListener("click", () => applyTheme(!isDark()));
+  el.themeSelect.addEventListener("change", () => {
+    applyTheme(el.themeSelect.value);
+  });
+
+  themeQuery.addEventListener("change", () => {
+    if (storedTheme() === "system") applyTheme("system", false);
+  });
 
   /* ---------------------------------------------------------------- help */
 
@@ -611,6 +642,311 @@
     }
   });
 
+  /* ------------------------------------------------------------ emergency */
+
+  const SVG_NS = "http://www.w3.org/2000/svg";
+  const EMERGENCY_TYPE_LABELS = {
+    music: "Hudba",
+    video: "Video",
+    photo: "Fotka",
+    link: "Odkaz",
+  };
+  const EMERGENCY_ICONS = {
+    music: ["M12 3v10.55A4 4 0 1 0 14 17V7h4V3h-6z"],
+    video: [
+      "M17 10.5V7c0-1.1-.9-2-2-2H5c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h10c1.1 0 2-.9 2-2v-3.5l4 4v-11l-4 4z",
+    ],
+    photo: [
+      "M21 19V5c0-1.1-.9-2-2-2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2zM8.5 13.5l2.5 3.01L14.5 12l4.5 6H5l3.5-4.5z",
+    ],
+    link: [
+      "M3.9 12c0-1.71 1.39-3.1 3.1-3.1h4V7H7a5 5 0 0 0 0 10h4v-1.9H7c-1.71 0-3.1-1.39-3.1-3.1zM8 13h8v-2H8v2zm9-6h-4v1.9h4c1.71 0 3.1 1.39 3.1 3.1s-1.39 3.1-3.1 3.1h-4V17h4a5 5 0 0 0 0-10z",
+    ],
+    play: ["M8 5v14l11-7z"],
+    pause: ["M6 19h4V5H6v14zm8-14v14h4V5h-4z"],
+  };
+
+  function makeEmergencyIcon(name, size = 24) {
+    const svg = document.createElementNS(SVG_NS, "svg");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("width", String(size));
+    svg.setAttribute("height", String(size));
+    svg.setAttribute("fill", "currentColor");
+    svg.setAttribute("aria-hidden", "true");
+    (EMERGENCY_ICONS[name] || []).forEach((data) => {
+      const path = document.createElementNS(SVG_NS, "path");
+      path.setAttribute("d", data);
+      svg.append(path);
+    });
+    return svg;
+  }
+
+  function isEmergencyPlaying(item) {
+    return (
+      emergencyPlayingId === item.id && !el.emergencyAudio.paused
+    );
+  }
+
+  function emergencyActionLabel(item) {
+    if (item.type === "music") {
+      const action = isEmergencyPlaying(item) ? "Pozastavit" : "Přehrát";
+      return `${action} hudbu: ${item.title}`;
+    }
+    if (item.type === "photo") return `Otevřít fotku: ${item.title}`;
+    if (item.type === "video") return `Otevřít video: ${item.title}`;
+    return `Otevřít odkaz: ${item.title} (nová karta)`;
+  }
+
+  function showEmergencyStatus(text, isError = false) {
+    el.emergencyStatus.hidden = !text;
+    el.emergencyStatus.classList.toggle("is-error", Boolean(isError));
+    el.emergencyStatus.textContent = text || "";
+    if (!text) el.emergencyStatus.title = "";
+  }
+
+  function updateEmergencyMusicTiles() {
+    el.emergencyGrid
+      .querySelectorAll('.emergency-tile[data-type="music"]')
+      .forEach((tile) => {
+        const item = emergencyItems.find(
+          (entry) => entry.id === tile.dataset.id
+        );
+        const playing = item ? isEmergencyPlaying(item) : false;
+        tile.dataset.playing = playing ? "true" : "false";
+        tile.setAttribute("aria-pressed", playing ? "true" : "false");
+        const control = tile.querySelector(".emergency-tile-play");
+        if (control) {
+          control.replaceChildren(
+            makeEmergencyIcon(playing ? "pause" : "play")
+          );
+        }
+        if (item) tile.setAttribute("aria-label", emergencyActionLabel(item));
+      });
+  }
+
+  function playEmergencyAudio() {
+    const result = el.emergencyAudio.play();
+    if (result && typeof result.catch === "function") {
+      result.catch((error) => {
+        console.error("Přehrání hudby selhalo:", error);
+        emergencyPlayingId = null;
+        updateEmergencyMusicTiles();
+        showEmergencyStatus("Hudbu se nepodařilo přehrát.", true);
+      });
+    }
+  }
+
+  function toggleEmergencyMusic(item) {
+    const audio = el.emergencyAudio;
+    if (emergencyPlayingId === item.id) {
+      if (audio.paused) playEmergencyAudio();
+      else audio.pause();
+      return;
+    }
+    emergencyPlayingId = item.id;
+    audio.pause();
+    audio.src = item.url;
+    audio.currentTime = 0;
+    updateEmergencyMusicTiles();
+    playEmergencyAudio();
+  }
+
+  function openMediaDialog(item) {
+    if (item.type === "video" && !el.emergencyAudio.paused) {
+      el.emergencyAudio.pause();
+    }
+    el.mediaDialogTitle.textContent = item.title;
+    const body = el.mediaDialogBody;
+    body.replaceChildren();
+
+    if (item.type === "photo") {
+      const image = document.createElement("img");
+      image.src = item.url;
+      image.alt = item.title;
+      image.decoding = "async";
+      body.append(image);
+    } else if (item.type === "video") {
+      const video = document.createElement("video");
+      video.src = item.url;
+      video.controls = true;
+      video.autoplay = true;
+      video.playsInline = true;
+      if (item.thumb) video.poster = item.thumb;
+      body.append(video);
+      const result = video.play();
+      if (result && typeof result.catch === "function") {
+        result.catch(() => {
+          /* native controls remain available */
+        });
+      }
+    }
+
+    if (!el.mediaDialog.open) {
+      if (typeof el.mediaDialog.showModal === "function") {
+        el.mediaDialog.showModal();
+      } else {
+        el.mediaDialog.setAttribute("open", "");
+      }
+    }
+  }
+
+  function closeMediaDialog() {
+    el.mediaDialogBody.replaceChildren();
+    if (typeof el.mediaDialog.close === "function" && el.mediaDialog.open) {
+      el.mediaDialog.close();
+      return;
+    }
+    el.mediaDialog.removeAttribute("open");
+  }
+
+  function buildEmergencyTile(item) {
+    const isLink = item.type === "link";
+    const tile = document.createElement(isLink ? "a" : "button");
+    tile.className = `emergency-tile emergency-tile--${item.type}`;
+    tile.dataset.id = item.id;
+    tile.dataset.type = item.type;
+    tile.title = item.title;
+    tile.setAttribute("aria-label", emergencyActionLabel(item));
+
+    if (isLink) {
+      tile.href = item.url;
+      tile.target = "_blank";
+      tile.rel = "noopener noreferrer";
+    } else {
+      tile.type = "button";
+    }
+
+    const fallback = makeNode("span", "emergency-tile-fallback");
+    fallback.setAttribute("aria-hidden", "true");
+    fallback.append(
+      makeEmergencyIcon(
+        item.type === "link" ? "link" : item.type,
+        64
+      )
+    );
+    tile.append(fallback);
+
+    if (item.thumb) {
+      const image = document.createElement("img");
+      image.className = "emergency-tile-media";
+      image.src = item.thumb;
+      image.alt = "";
+      image.loading = "lazy";
+      image.decoding = "async";
+      image.addEventListener("error", () => image.remove());
+      tile.append(image);
+    }
+
+    if (item.type === "music") {
+      const playing = isEmergencyPlaying(item);
+      tile.dataset.playing = playing ? "true" : "false";
+      tile.setAttribute("aria-pressed", playing ? "true" : "false");
+      const control = makeNode("span", "emergency-tile-play");
+      control.append(makeEmergencyIcon(playing ? "pause" : "play"));
+      tile.append(control);
+      tile.addEventListener("click", () => toggleEmergencyMusic(item));
+    } else if (item.type === "photo" || item.type === "video") {
+      tile.setAttribute("aria-haspopup", "dialog");
+      const control = makeNode("span", "emergency-tile-play");
+      control.append(
+        makeEmergencyIcon(item.type === "video" ? "play" : "photo")
+      );
+      tile.append(control);
+      tile.addEventListener("click", () => openMediaDialog(item));
+    }
+
+    const body = makeNode("span", "emergency-tile-body");
+    body.append(
+      makeNode(
+        "span",
+        "emergency-tile-type",
+        EMERGENCY_TYPE_LABELS[item.type] || item.type
+      )
+    );
+    body.append(makeNode("span", "emergency-tile-title", item.title));
+    if (item.subtitle) {
+      body.append(
+        makeNode("span", "emergency-tile-subtitle", item.subtitle)
+      );
+    }
+    tile.append(body);
+    return tile;
+  }
+
+  function renderEmergency() {
+    el.emergencyGrid.replaceChildren();
+    if (!emergencyItems.length) {
+      el.emergencyGrid.hidden = true;
+      el.emergencyEmpty.hidden = false;
+      return;
+    }
+    el.emergencyGrid.hidden = false;
+    el.emergencyEmpty.hidden = true;
+    const fragment = document.createDocumentFragment();
+    emergencyItems.forEach((item) =>
+      fragment.append(buildEmergencyTile(item))
+    );
+    el.emergencyGrid.replaceChildren(fragment);
+  }
+
+  async function loadEmergency() {
+    showEmergencyStatus("Načítám obsah…");
+    try {
+      const data = await fetchJSON("/api/emergency");
+      emergencyItems = Array.isArray(data.items) ? data.items : [];
+      renderEmergency();
+      showEmergencyStatus("");
+      el.lastRefresh.textContent = "";
+    } catch (error) {
+      console.error("Nepodařilo se načíst emergency obsah:", error);
+      emergencyItems = [];
+      el.emergencyGrid.replaceChildren();
+      el.emergencyGrid.hidden = true;
+      el.emergencyEmpty.hidden = true;
+      showEmergencyStatus("Obsah se nepodařilo načíst.", true);
+      el.emergencyStatus.title = error.message;
+      el.lastRefresh.textContent = "";
+    }
+  }
+
+  function initEmergency() {
+    el.overviewView.hidden = true;
+    el.detailView.hidden = true;
+    el.emergencyView.hidden = false;
+    currentMeterMeta = null;
+    refreshView = loadEmergency;
+    activeRedraw = () => {};
+    document.body.classList.remove("has-meter-accent");
+    document.body.style.removeProperty("--meter-color");
+    document.title = "Emergency · Nahovnost metr";
+    if (el.refreshLabel) {
+      el.refreshLabel.textContent = "Obsah se načítá při otevření stránky.";
+    }
+    el.lastRefresh.textContent = "";
+    el.emergencyAudio.loop = true;
+    loadEmergency();
+  }
+
+  el.mediaDialogClose.addEventListener("click", closeMediaDialog);
+  el.mediaDialog.addEventListener("cancel", () => {
+    el.mediaDialogBody.replaceChildren();
+  });
+  el.mediaDialog.addEventListener("click", (event) => {
+    if (event.target === el.mediaDialog) closeMediaDialog();
+  });
+  el.emergencyAudio.addEventListener("play", updateEmergencyMusicTiles);
+  el.emergencyAudio.addEventListener("pause", updateEmergencyMusicTiles);
+  el.emergencyAudio.addEventListener("ended", () => {
+    emergencyPlayingId = null;
+    updateEmergencyMusicTiles();
+  });
+  el.emergencyAudio.addEventListener("error", () => {
+    if (!emergencyPlayingId) return;
+    emergencyPlayingId = null;
+    updateEmergencyMusicTiles();
+    showEmergencyStatus("Hudbu se nepodařilo přehrát.", true);
+  });
+
   /* --------------------------------------------------------- overview UI */
 
   function makeNode(tag, className, text) {
@@ -650,10 +986,14 @@
     const head = makeNode("div", "meter-card-head");
     const heading = makeNode("div", "meter-card-heading");
     heading.append(makeNode("h3", "meter-card-title", meter.name));
-    if (meter.description) {
-      heading.append(
-        makeNode("p", "meter-card-description", meter.description)
+    if (latest && latest.comment) {
+      const description = makeNode(
+        "p",
+        "meter-card-description",
+        latest.comment
       );
+      description.title = latest.comment;
+      heading.append(description);
     }
     const badge = makeNode("span", "badge");
     const badgeData = error
@@ -932,12 +1272,16 @@
 
   function initOverview() {
     el.detailView.hidden = true;
+    el.emergencyView.hidden = true;
     el.overviewView.hidden = false;
     currentMeterMeta = null;
     refreshView = loadOverview;
     document.body.classList.remove("has-meter-accent");
     document.body.style.removeProperty("--meter-color");
     document.title = "Přehled · Nahovnost metr";
+    if (el.refreshLabel) {
+      el.refreshLabel.textContent = "Obnovováno každých 30 s.";
+    }
     activeRedraw = redrawOverview;
     loadOverview();
     scheduleRefresh(loadOverview);
@@ -1335,9 +1679,13 @@
 
   async function initDetail() {
     el.overviewView.hidden = true;
+    el.emergencyView.hidden = true;
     el.detailView.hidden = false;
     refreshView = loadDetail;
     activeRedraw = drawChart;
+    if (el.refreshLabel) {
+      el.refreshLabel.textContent = "Obnovováno každých 30 s.";
+    }
 
     new ResizeObserver(resize).observe(el.chart);
     el.chart.addEventListener("mousemove", handleMove);
@@ -1403,12 +1751,24 @@
     }, REFRESH_MS);
   }
 
+  function registerServiceWorker() {
+    if (!("serviceWorker" in navigator)) return;
+    navigator.serviceWorker
+      .register("/sw.js", { scope: "/", updateViaCache: "none" })
+      .catch(() => {
+        /* offline support is optional */
+      });
+  }
+
   /* ----------------------------------------------------------------- init */
 
-  syncThemeButton();
-  readTokens();
-  if (isDetail) initDetail();
+  applyTheme(storedTheme(), false);
+  if (isEmergency) initEmergency();
+  else if (isDetail) initDetail();
   else initOverview();
+
+  if (document.readyState === "complete") registerServiceWorker();
+  else window.addEventListener("load", registerServiceWorker, { once: true });
 
   if (document.fonts && document.fonts.ready) {
     document.fonts.ready.then(() => activeRedraw());

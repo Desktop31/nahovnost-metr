@@ -7,6 +7,7 @@ from pathlib import Path
 BASE = Path(tempfile.mkdtemp())
 DB_FILE = BASE / "test.db"
 CONFIG_FILE = BASE / "meters.json"
+CONTENT_DIR = BASE / "content"
 
 METERS = [
     {
@@ -26,11 +27,12 @@ CONFIG_FILE.write_text(json.dumps({"meters": METERS}), encoding="utf-8")
 
 os.environ["DB_PATH"] = str(DB_FILE)
 os.environ["METERS_CONFIG"] = str(CONFIG_FILE)
+os.environ["CONTENT_DIR"] = str(CONTENT_DIR)
 
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
-from app import config, db  # noqa: E402
+from app import config, content, db  # noqa: E402
 from app.main import app  # noqa: E402
 
 TOKENS = {meter["slug"]: meter["token"] for meter in METERS}
@@ -75,6 +77,92 @@ def test_fonts_are_served_with_correct_media_type(client):
     response = client.get("/static/fonts/inter-latin-wght-normal.woff2")
     assert response.status_code == 200
     assert response.headers["content-type"] == "font/woff2"
+
+
+def test_pwa_manifest_and_service_worker_are_served(client):
+    manifest = client.get("/manifest.json")
+    assert manifest.status_code == 200
+    assert manifest.headers["content-type"].startswith(
+        "application/manifest+json"
+    )
+    body = manifest.json()
+    assert body["display"] == "standalone"
+    assert body["start_url"] == "/"
+    assert any(icon["sizes"] == "192x192" for icon in body["icons"])
+
+    worker = client.get("/sw.js")
+    assert worker.status_code == 200
+    assert "javascript" in worker.headers["content-type"]
+    assert worker.headers["service-worker-allowed"] == "/"
+
+
+def test_emergency_page_is_served(client):
+    response = client.get("/emergency")
+    assert response.status_code == 200
+    assert 'id="emergency-view"' in response.text
+    assert 'id="media-dialog"' in response.text
+    assert "EMERGENCY" in response.text
+
+
+def test_emergency_content_is_empty_without_index(
+    client, tmp_path, monkeypatch
+):
+    monkeypatch.setattr(content, "CONTENT_DIR", tmp_path / "content")
+    content.ensure_layout()
+
+    response = client.get("/api/emergency")
+    assert response.status_code == 200
+    assert response.headers["cache-control"] == "no-store"
+    assert response.json() == {"items": []}
+
+
+def test_emergency_lists_and_serves_media(client, tmp_path, monkeypatch):
+    root = tmp_path / "content"
+    monkeypatch.setattr(content, "CONTENT_DIR", root)
+    content.ensure_layout()
+
+    source = tmp_path / "photo.png"
+    source.write_bytes(b"not-a-real-png-but-served-as-one")
+    link = content.add_link("https://example.com", "Příklad")
+    photo = content.add_photo(source, "Fotka")
+
+    response = client.get("/api/emergency")
+    assert response.status_code == 200
+    items = response.json()["items"]
+    assert [item["type"] for item in items] == ["link", "photo"]
+    assert items[0]["url"] == "https://example.com"
+    assert items[0]["thumb"] is None
+    assert items[1]["id"] == photo["id"]
+    assert items[1]["url"].startswith("/media/photo/")
+    assert items[1]["thumb"] == items[1]["url"]
+    assert items[1]["mime"] == "image/png"
+
+    media = client.get(items[1]["url"])
+    assert media.status_code == 200
+    assert media.headers["content-type"] == "image/png"
+    assert media.content == source.read_bytes()
+    assert media.headers["x-content-type-options"] == "nosniff"
+
+    assert client.get("/media/index.json").status_code == 404
+    assert (
+        client.get("/media/photo/%2e%2e%2findex.json").status_code == 404
+    )
+    assert client.get("/media/photo/%00.png").status_code == 404
+    assert client.get("/media/music/unknown.mp3").status_code == 404
+    assert link["id"] != photo["id"]
+
+
+def test_emergency_returns_503_for_broken_index(
+    client, tmp_path, monkeypatch
+):
+    root = tmp_path / "content"
+    root.mkdir()
+    (root / "index.json").write_text("{broken", encoding="utf-8")
+    monkeypatch.setattr(content, "CONTENT_DIR", root)
+
+    response = client.get("/api/emergency")
+    assert response.status_code == 503
+    assert "Invalid content index" in response.json()["detail"]
 
 
 def test_meters_are_public_but_tokens_are_not(client):

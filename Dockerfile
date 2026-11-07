@@ -3,9 +3,21 @@ FROM python:3.13-slim
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     DB_PATH=/data/readings.db \
-    METERS_CONFIG=/data/meters.json
+    METERS_CONFIG=/data/meters.json \
+    CONTENT_DIR=/content
 
 WORKDIR /app
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        ca-certificates \
+        curl \
+        ffmpeg \
+        unzip \
+    && rm -rf /var/lib/apt/lists/* \
+    && curl -fsSL https://deno.land/install.sh -o /tmp/deno-install.sh \
+    && DENO_INSTALL=/usr/local sh /tmp/deno-install.sh \
+    && rm -f /tmp/deno-install.sh
 
 COPY requirements.txt ./
 RUN pip install --no-cache-dir -r requirements.txt
@@ -13,8 +25,8 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY app ./app
 
 RUN useradd --uid 10001 --user-group --home-dir /app --no-create-home app \
-    && mkdir -p /data \
-    && chown app:app /data
+    && mkdir -p /data /content/music /content/video /content/photo /content/thumbs \
+    && chown -R app:app /data /content
 
 USER app
 

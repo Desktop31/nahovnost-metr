@@ -14,10 +14,12 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator
 
-from . import config, db
+from . import config, content, db
 from .config import ConfigError, Meter
 
 mimetypes.add_type("font/woff2", ".woff2")
+for extension, mime_type in content.MEDIA_TYPES.items():
+    mimetypes.add_type(mime_type, extension)
 
 STATIC_DIR = Path(__file__).parent / "static"
 
@@ -205,6 +207,40 @@ def list_all_readings(
     return {"meter": meter.public(), "count": len(readings), "readings": readings}
 
 
+@app.get("/api/emergency")
+def emergency_content(response: Response) -> dict:
+    """Public list of music, videos, photos and links for /emergency."""
+    response.headers["Cache-Control"] = "no-store"
+    try:
+        items = content.public_items()
+    except content.ContentError as error:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=str(error),
+        ) from error
+    return {"items": items}
+
+
+@app.get("/media/{media_path:path}", include_in_schema=False)
+def emergency_media(media_path: str) -> FileResponse:
+    """Serve a file from the content volume with range support for video."""
+    path = content.resolve_media(media_path)
+    if path is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Unknown media file.",
+        )
+    return FileResponse(
+        path,
+        media_type=content.media_type(path),
+        headers={
+            "Cache-Control": "public, max-age=86400",
+            "Content-Disposition": "inline",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
+
+
 def _dashboard_file() -> FileResponse:
     return FileResponse(STATIC_DIR / "index.html")
 
@@ -217,6 +253,31 @@ def dashboard() -> FileResponse:
 @app.get("/m/{slug}", include_in_schema=False)
 def meter_dashboard(slug: str) -> FileResponse:
     return _dashboard_file()
+
+
+@app.get("/emergency", include_in_schema=False)
+def emergency_dashboard() -> FileResponse:
+    return _dashboard_file()
+
+
+@app.get("/manifest.json", include_in_schema=False)
+def manifest() -> FileResponse:
+    return FileResponse(
+        STATIC_DIR / "manifest.json",
+        media_type="application/manifest+json",
+    )
+
+
+@app.get("/sw.js", include_in_schema=False)
+def service_worker() -> FileResponse:
+    return FileResponse(
+        STATIC_DIR / "sw.js",
+        media_type="application/javascript",
+        headers={
+            "Cache-Control": "no-cache",
+            "Service-Worker-Allowed": "/",
+        },
+    )
 
 
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")

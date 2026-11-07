@@ -2,7 +2,8 @@
 
 FastAPI + SQLite app for multiple meters in one instance. Backend:
 `app/main.py` (routes/auth), `app/config.py` (meters config), `app/db.py` (raw
-`sqlite3`). Frontend: `app/static/`, served as-is with no build step.
+`sqlite3`), `app/content.py` (emergency volume, index and CLI). Frontend:
+`app/static/`, served as-is with no build step.
 
 ## Commands
 
@@ -11,11 +12,14 @@ python -m venv .venv && source .venv/bin/activate
 pip install -r requirements-dev.txt
 
 METERS_CONFIG=data/meters.json DB_PATH=data/readings.db \
-  uvicorn app.main:app --reload
+  CONTENT_DIR=data/content uvicorn app.main:app --reload
 ```
 
-- Tests: `pytest -q`; one test:
-  `pytest tests/test_api.py::test_ingest_stores_optional_comment -q`.
+- Emergency content CLI (local): `CONTENT_DIR=data/content python -m app.content
+  {music|video|photo|link|list|remove} ...`; in Docker prefix it with
+  `docker exec -it nahovnost-metr`.
+- Tests: `python -m pytest -q`; one test:
+  `python -m pytest tests/test_api.py::test_ingest_stores_optional_comment -q`.
 - JS syntax only: `node --check app/static/app.js`. No lint, typecheck or CI is configured.
 - Docker: `docker compose up -d --build`; UI <http://localhost:8080> → container 8000.
 - Docker health check: `/api/health`.
@@ -32,10 +36,15 @@ METERS_CONFIG=data/meters.json DB_PATH=data/readings.db \
   optional hex `color` (`#rrggbb`), and a unique token of at least 16 characters.
   The color tints the overview card and the detail page background. Tokens must
   never appear in logs, `/api/meters`, or committed files.
-- `METERS_CONFIG`, `DB_PATH` and `RETENTION_DAYS` are read at module import.
-  Tests must set them before importing `app`.
+- `METERS_CONFIG`, `DB_PATH`, `CONTENT_DIR` and `RETENTION_DAYS` are read at
+  module import. Tests must set them before importing `app`.
+- Emergency content lives in the `content` volume (`/content` in Docker,
+  `data/content` locally, override `CONTENT_DIR`). Media are public under
+  `/media/`; `index.json` is not served. Add music/video with
+  `python -m app.content music|video URL`, photos with `photo PATH`, links with
+  `link URL --title ...`; use `list` and `remove ID` for maintenance.
 - `.env` is optional and only carries `PORT` / `RETENTION_DAYS` / optional
-  `METERS_CONFIG`; there is no global `API_TOKEN`.
+  `METERS_CONFIG` / optional `CONTENT_DIR`; there is no global `API_TOKEN`.
 
 ## Backend and data
 
@@ -51,6 +60,10 @@ METERS_CONFIG=data/meters.json DB_PATH=data/readings.db \
 - API paths are per meter: `POST /api/meters/{slug}/readings`,
   `GET /api/meters/{slug}/readings?hours=24`, `GET /api/meters/{slug}/readings/all`.
   Metadata: `GET /api/meters` and `GET /api/meters/{slug}`.
+- Emergency: `GET /api/emergency` returns the public tile list and
+  `GET /media/{path}` serves files from `CONTENT_DIR`. `app/content.py` rejects
+  traversal, unknown directories and unsafe extensions. The web app never
+  writes content; changes go through the CLI.
 - Reads are public; only POST requires the slug's token (`X-API-Token` or
   Bearer). Comments are public data — never store secrets there. No CORS is
   configured.
@@ -60,13 +73,26 @@ METERS_CONFIG=data/meters.json DB_PATH=data/readings.db \
 ## Frontend and design
 
 - `/` is the overview with one small chart per meter; `/m/{slug}` is the detail
-  with the full chart. Both views live in `index.html` and are switched by the
-  route parsed in `app.js`. The server serves the same HTML for both routes.
+  with the full chart; `/emergency` is the mood page. All three views live in
+  `index.html` and are switched by the route parsed in `app.js`. The server
+  serves the same HTML for all routes.
+- The overview has a large red **EMERGENCY** link (`.emergency-cta`).
+  `/emergency` renders tiles from `/api/emergency`: music uses one looping
+  `<audio>` with play/pause; photos and videos open in the native
+  `<dialog id="media-dialog">`; links open in a new tab. Keep the content
+  public and read-only.
 - Follow the available design-system reference. It is intentionally implemented
   without Tailwind/npm: Material 3 tokens live in `app/static/style.css` under
-  `:root` and `.dark`, light theme is the default, and theme choice is persisted
-  in `localStorage`. Use tokens, not raw hex values, in markup or JS.
+  `:root` and `.dark`, theme defaults to the system preference, and the choice
+  (light/dark/system) is persisted in `localStorage`. Use tokens, not raw hex
+  values, in markup or JS.
 - Fonts are self-hosted in `app/static/fonts`; do not add CDN dependencies.
+- PWA files live in `app/static/`: `manifest.json`, `sw.js`, and the generated
+  icons. `main.py` serves `/manifest.json` and `/sw.js` at the root so the worker
+  scope covers `/`, `/m/{slug}` and `/emergency`. The worker is network-first and
+  must never cache `/api/` or `/media/`; bump `CACHE_NAME` in `sw.js` when the
+  cached shell changes. `logo.png` is the source for the PWA, favicon, and Apple
+  touch icons.
 - Charts resolve CSS colors at runtime. Define new colors in both themes and keep
   the redraw on theme change. The detail hover-comment strip has fixed `6rem`
   height; its `mouseleave` lives on `#chart-live`, not the canvas.
@@ -85,10 +111,13 @@ METERS_CONFIG=data/meters.json DB_PATH=data/readings.db \
 
 ## Tests
 
-- `tests/test_api.py` writes a temporary meters config and sets `METERS_CONFIG`
-  and `DB_PATH` before importing the app; keep that import order.
+- `tests/test_api.py` writes a temporary meters config and sets `METERS_CONFIG`,
+  `DB_PATH` and `CONTENT_DIR` before importing the app; keep that import order.
 - All tests share one temporary SQLite DB. Do not assume an empty table; insert
-  data inside the test and use assertions tolerant of earlier rows.
+  data inside the test and use assertions tolerant of earlier rows. Emergency
+  tests monkeypatch `content.CONTENT_DIR` to an isolated temporary directory.
+- `tests/test_content.py` tests the content library and CLI without importing
+  `app.main`; it uses a fake `yt_dlp` module instead of network access.
 - Config tests monkeypatch `config.CONFIG_PATH` and call
   `config.reset_cache()`.
 - Legacy import: `python -m app.import_legacy --source old.db --meter slug`
@@ -98,7 +127,11 @@ METERS_CONFIG=data/meters.json DB_PATH=data/readings.db \
 
 ## Docker
 
-- Runs as non-root uid 10001; `/data` must stay writable so the app can create
-  `meters.json` and the SQLite WAL files.
-- Data and `meters.json` live in the compose `data` volume. `docker compose
-  down -v` is destructive and wipes both.
+- Runs as non-root uid 10001; `/data` and `/content` must stay writable. `/data`
+  holds `meters.json` and the SQLite WAL files; `/content` holds emergency media
+  and `index.json`.
+- Data and `meters.json` live in the host directory `${NM_HOME}/data`; emergency
+  content lives in the named volume `content`. The image installs `ffmpeg`,
+  `yt-dlp` and `Deno` (the JS runtime used by yt-dlp) for the CLI.
+  `docker compose down -v` removes the `content` volume
+  (and all downloaded media) but not the host data directory.

@@ -1,16 +1,19 @@
 services:
   meter:
-    build: .
-    image: nahovnost-metr:latest
     container_name: nahovnost-metr
+    image: nahovnost-metr:latest
+    build: .
+    restart: unless-stopped
     ports:
       - "${PORT:-8080}:8000"
     environment:
       RETENTION_DAYS: "${RETENTION_DAYS:-30}"
       METERS_CONFIG: "${METERS_CONFIG:-/data/meters.json}"
+      CONTENT_DIR: "${CONTENT_DIR:-/content}"
     volumes:
       - data:/data
-    restart: unless-stopped
+      - content:/content
 
 volumes:
   data:
+  content:
