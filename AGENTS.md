@@ -42,7 +42,9 @@ METERS_CONFIG=data/meters.json DB_PATH=data/readings.db \
   `data/content` locally, override `CONTENT_DIR`). Media are public under
   `/media/`; `index.json` is not served. Add music/video with
   `python -m app.content music|video URL`, photos with `photo PATH`, links with
-  `link URL --title ...`; use `list` and `remove ID` for maintenance.
+  `link URL --title ...` (add `--popup image|video|iframe` to open the target
+  in the media dialog; `--thumb URL` sets the tile image); use `list` and
+  `remove ID` for maintenance.
 - `.env` is optional and only carries `PORT` / `RETENTION_DAYS` / optional
   `METERS_CONFIG` / optional `CONTENT_DIR`; there is no global `API_TOKEN`.
 

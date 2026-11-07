@@ -1657,6 +1657,48 @@ fieldset.form-field {
   width: 100%;
 }
 
+.media-dialog-iframe {
+  display: block;
+  width: 100%;
+  height: min(70vh, 40rem);
+  min-height: 18rem;
+  border: 0;
+  border-radius: var(--radius-lg);
+  background: var(--color-surface-container-lowest);
+}
+
+.media-dialog-note {
+  margin: 0;
+  padding: 2rem;
+  color: var(--color-on-surface-variant);
+  text-align: center;
+}
+
+.media-dialog-foot {
+  flex: 0 0 auto;
+  padding: 0.75rem 1.5rem;
+  border-top: 1px solid var(--color-outline-variant);
+  text-align: right;
+}
+
+.media-dialog-open {
+  color: var(--color-secondary);
+  font-weight: 600;
+  text-decoration: none;
+  transition: color 0.15s ease;
+}
+
+.media-dialog-open:hover {
+  color: var(--color-primary);
+  text-decoration: underline;
+}
+
+.media-dialog-open:focus-visible {
+  border-radius: var(--radius-sm);
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
 /* Meter detail */
 
 .detail-head {
@@ -1845,6 +1887,15 @@ fieldset.form-field {
   .media-dialog-body img,
   .media-dialog-body video {
     max-height: calc(100vh - 8rem);
+  }
+
+  .media-dialog-iframe {
+    height: calc(100vh - 12rem);
+    min-height: 16rem;
+  }
+
+  .media-dialog-foot {
+    padding: 0.5rem 1rem;
   }
 }
 

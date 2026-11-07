@@ -30,6 +30,8 @@
     mediaDialog: document.getElementById("media-dialog"),
     mediaDialogTitle: document.getElementById("media-dialog-title"),
     mediaDialogBody: document.getElementById("media-dialog-body"),
+    mediaDialogFoot: document.getElementById("media-dialog-foot"),
+    mediaDialogOpen: document.getElementById("media-dialog-open"),
     mediaDialogClose: document.getElementById("media-dialog-close"),
     refreshLabel: document.getElementById("refresh-label"),
     meterGrid: document.getElementById("meter-grid"),
@@ -687,6 +689,28 @@
     );
   }
 
+  function emergencyTypeLabel(item) {
+    if (item.type === "link" && item.popup) {
+      if (item.popup === "image") return "Fotka";
+      if (item.popup === "video") return "Video";
+      return "Odkaz";
+    }
+    return EMERGENCY_TYPE_LABELS[item.type] || item.type;
+  }
+
+  function emergencyTileIconName(item) {
+    if (item.type !== "link") return item.type;
+    if (item.popup === "image") return "photo";
+    if (item.popup === "video") return "video";
+    return "link";
+  }
+
+  function emergencyPopupKind(item) {
+    if (item.type === "link") return item.popup;
+    if (item.type === "photo") return "image";
+    return item.type;
+  }
+
   function emergencyActionLabel(item) {
     if (item.type === "music") {
       const action = isEmergencyPlaying(item) ? "Pozastavit" : "Přehrát";
@@ -694,6 +718,9 @@
     }
     if (item.type === "photo") return `Otevřít fotku: ${item.title}`;
     if (item.type === "video") return `Otevřít video: ${item.title}`;
+    if (item.popup === "image") return `Otevřít fotku: ${item.title}`;
+    if (item.popup === "video") return `Otevřít video: ${item.title}`;
+    if (item.popup) return `Otevřít odkaz v popupu: ${item.title}`;
     return `Otevřít odkaz: ${item.title} (nová karta)`;
   }
 
@@ -751,21 +778,37 @@
     playEmergencyAudio();
   }
 
+  function clearMediaDialog() {
+    el.mediaDialogBody.replaceChildren();
+    el.mediaDialogFoot.hidden = true;
+    el.mediaDialogOpen.hidden = true;
+    el.mediaDialogOpen.href = "#";
+  }
+
   function openMediaDialog(item) {
-    if (item.type === "video" && !el.emergencyAudio.paused) {
+    const popup = emergencyPopupKind(item);
+    if (popup === "video" && !el.emergencyAudio.paused) {
       el.emergencyAudio.pause();
     }
     el.mediaDialogTitle.textContent = item.title;
     const body = el.mediaDialogBody;
     body.replaceChildren();
 
-    if (item.type === "photo") {
+    if (popup === "image") {
       const image = document.createElement("img");
       image.src = item.url;
       image.alt = item.title;
       image.decoding = "async";
+      image.addEventListener("error", () => {
+        const note = makeNode(
+          "p",
+          "media-dialog-note",
+          "Obrázek se nepodařilo načíst. Zkuste ho otevřít v nové kartě."
+        );
+        body.replaceChildren(note);
+      });
       body.append(image);
-    } else if (item.type === "video") {
+    } else if (popup === "video") {
       const video = document.createElement("video");
       video.src = item.url;
       video.controls = true;
@@ -779,6 +822,21 @@
           /* native controls remain available */
         });
       }
+    } else if (popup === "iframe") {
+      const frame = document.createElement("iframe");
+      frame.className = "media-dialog-iframe";
+      frame.src = item.url;
+      frame.title = item.title;
+      frame.loading = "lazy";
+      frame.setAttribute("allowfullscreen", "");
+      body.append(frame);
+    }
+
+    const external = item.type === "link";
+    el.mediaDialogFoot.hidden = !external;
+    el.mediaDialogOpen.hidden = !external;
+    if (external) {
+      el.mediaDialogOpen.href = item.url;
     }
 
     if (!el.mediaDialog.open) {
@@ -791,7 +849,7 @@
   }
 
   function closeMediaDialog() {
-    el.mediaDialogBody.replaceChildren();
+    clearMediaDialog();
     if (typeof el.mediaDialog.close === "function" && el.mediaDialog.open) {
       el.mediaDialog.close();
       return;
@@ -800,15 +858,17 @@
   }
 
   function buildEmergencyTile(item) {
-    const isLink = item.type === "link";
-    const tile = document.createElement(isLink ? "a" : "button");
+    const isPopupLink = item.type === "link" && Boolean(item.popup);
+    const isExternalLink = item.type === "link" && !isPopupLink;
+    const tile = document.createElement(isExternalLink ? "a" : "button");
     tile.className = `emergency-tile emergency-tile--${item.type}`;
     tile.dataset.id = item.id;
     tile.dataset.type = item.type;
+    if (isPopupLink) tile.dataset.popup = item.popup;
     tile.title = item.title;
     tile.setAttribute("aria-label", emergencyActionLabel(item));
 
-    if (isLink) {
+    if (isExternalLink) {
       tile.href = item.url;
       tile.target = "_blank";
       tile.rel = "noopener noreferrer";
@@ -818,12 +878,7 @@
 
     const fallback = makeNode("span", "emergency-tile-fallback");
     fallback.setAttribute("aria-hidden", "true");
-    fallback.append(
-      makeEmergencyIcon(
-        item.type === "link" ? "link" : item.type,
-        64
-      )
-    );
+    fallback.append(makeEmergencyIcon(emergencyTileIconName(item), 64));
     tile.append(fallback);
 
     if (item.thumb) {
@@ -845,12 +900,13 @@
       control.append(makeEmergencyIcon(playing ? "pause" : "play"));
       tile.append(control);
       tile.addEventListener("click", () => toggleEmergencyMusic(item));
-    } else if (item.type === "photo" || item.type === "video") {
+    } else if (item.type === "photo" || item.type === "video" || isPopupLink) {
       tile.setAttribute("aria-haspopup", "dialog");
       const control = makeNode("span", "emergency-tile-play");
-      control.append(
-        makeEmergencyIcon(item.type === "video" ? "play" : "photo")
-      );
+      const popup = emergencyPopupKind(item);
+      const icon =
+        popup === "video" ? "play" : popup === "image" ? "photo" : "link";
+      control.append(makeEmergencyIcon(icon));
       tile.append(control);
       tile.addEventListener("click", () => openMediaDialog(item));
     }
@@ -860,7 +916,7 @@
       makeNode(
         "span",
         "emergency-tile-type",
-        EMERGENCY_TYPE_LABELS[item.type] || item.type
+        emergencyTypeLabel(item)
       )
     );
     body.append(makeNode("span", "emergency-tile-title", item.title));
@@ -929,7 +985,7 @@
 
   el.mediaDialogClose.addEventListener("click", closeMediaDialog);
   el.mediaDialog.addEventListener("cancel", () => {
-    el.mediaDialogBody.replaceChildren();
+    clearMediaDialog();
   });
   el.mediaDialog.addEventListener("click", (event) => {
     if (event.target === el.mediaDialog) closeMediaDialog();

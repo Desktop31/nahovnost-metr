@@ -116,6 +116,18 @@ def test_emergency_content_is_empty_without_index(
     assert response.json() == {"items": []}
 
 
+def test_emergency_lists_link_popup(client, tmp_path, monkeypatch):
+    root = tmp_path / "content"
+    monkeypatch.setattr(content, "CONTENT_DIR", root)
+    content.ensure_layout()
+    content.add_link("https://example.com/cat", "Mačka", popup="image")
+
+    items = client.get("/api/emergency").json()["items"]
+    assert items[0]["type"] == "link"
+    assert items[0]["popup"] == "image"
+    assert items[0]["thumb"] == "https://example.com/cat"
+
+
 def test_emergency_lists_and_serves_media(client, tmp_path, monkeypatch):
     root = tmp_path / "content"
     monkeypatch.setattr(content, "CONTENT_DIR", root)

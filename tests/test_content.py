@@ -24,11 +24,56 @@ def test_add_link_and_public_items(library):
     items = content.public_items()
     assert len(items) == 1
     assert items[0]["url"] == "https://example.com/path"
+    assert items[0]["popup"] is None
     assert items[0]["thumb"] is None
     assert items[0]["mime"] is None
 
     with pytest.raises(content.ContentError):
         content.add_link("javascript:alert(1)")
+
+
+def test_add_link_popup_image_defaults_thumbnail(library):
+    item = content.add_link(
+        "https://example.com/cat", "Mačka", popup="image"
+    )
+    assert item["popup"] == "image"
+    assert item["thumb"] == "https://example.com/cat"
+
+    public = content.public_items()[0]
+    assert public["popup"] == "image"
+    assert public["thumb"] == "https://example.com/cat"
+
+    explicit = content.add_link(
+        "https://example.com/video",
+        "Video",
+        popup="video",
+        thumb="https://example.com/poster.jpg",
+    )
+    assert explicit["popup"] == "video"
+    assert explicit["thumb"] == "https://example.com/poster.jpg"
+
+
+def test_add_link_popup_rejects_invalid_values(library):
+    with pytest.raises(content.ContentError):
+        content.add_link("https://example.com", popup="bogus")
+    with pytest.raises(content.ContentError):
+        content.add_link(
+            "https://example.com", popup="image", thumb="file:///tmp/x.jpg"
+        )
+
+
+def test_add_photo_does_not_require_metadata_copy(
+    library, tmp_path, monkeypatch
+):
+    source = tmp_path / "photo.jpg"
+    source.write_bytes(b"photo")
+
+    def fail_copy2(*args, **kwargs):
+        raise PermissionError(1, "Operation not permitted")
+
+    monkeypatch.setattr(content.shutil, "copy2", fail_copy2)
+    item = content.add_photo(source, "Fotka")
+    assert (library / item["file"]).read_bytes() == b"photo"
 
 
 def test_add_photo_copies_file_and_uses_it_as_thumb(library, tmp_path):
@@ -182,6 +227,27 @@ def test_cli_link_list_and_remove(library, capsys):
 
     assert content.main(["remove", items[0]["id"]]) == 0
     assert content.load_items() == []
+
+
+def test_cli_link_popup(library, capsys):
+    assert (
+        content.main(
+            [
+                "link",
+                "https://example.com/cat",
+                "--title",
+                "Mačka",
+                "--popup",
+            ]
+        )
+        == 0
+    )
+    items = content.load_items()
+    assert items[0]["popup"] == "image"
+    assert items[0]["thumb"] == "https://example.com/cat"
+
+    assert content.main(["list"]) == 0
+    assert "[popup:image]" in capsys.readouterr().out
 
 
 def test_cli_reports_invalid_input(library, capsys):

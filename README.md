@@ -151,7 +151,8 @@ Na přehledu je velké červené tlačítko **EMERGENCY**, které vede na
   v zacyklení a má play/pause,
 - **fotka** a **video** – otevřou se v modálním popupu; video používá nativní
   přehrávač,
-- **odkaz** – otevře se v nové kartě.
+- **odkaz** – otevře se v nové kartě; s `--popup` se cíl zobrazí v popupu
+  (obrázek, video nebo iframe).
 
 Obsah se needituje ve webovém rozhraní. Spravuje se příkazem v kontejneru;
 hudbu a videa stahuje `yt-dlp` do volume `content`. Fotky se nejprve zkopírují
@@ -162,8 +163,11 @@ do kontejneru. Metadata (název, pořadí, odkazy) drží `/content/index.json`.
 docker exec -it nahovnost-metr python -m app.content music "https://..."
 docker exec -it nahovnost-metr python -m app.content video "https://..."
 
-# Odkaz a fotka
+# Odkaz: nová karta, nebo popup
 docker exec -it nahovnost-metr python -m app.content link "https://..." --title "Název"
+docker exec -it nahovnost-metr python -m app.content link "https://floppa.desktop31.eu/macka" --title "Mačka" --popup image
+
+# Fotka
 docker cp foto.jpg nahovnost-metr:/tmp/foto.jpg
 docker exec -it nahovnost-metr python -m app.content photo /tmp/foto.jpg --title "Název"
 
@@ -172,15 +176,19 @@ docker exec -it nahovnost-metr python -m app.content list
 docker exec -it nahovnost-metr python -m app.content remove <id>
 ```
 
-Volitelné `--subtitle` doplní druhý řádek dlaždice. Pořadí dlaždic odpovídá
+Volitelné `--subtitle` doplní druhý řádek dlaždice. `--popup` bez hodnoty
+znamená `image`; možné hodnoty jsou `image`, `video` a `iframe`. U
+`--popup image` se cíl odkazu použije i jako náhled dlaždice, pokud neuvedete
+`--thumb URL`. `--thumb` lze použít i u běžného odkazu. Pořadí dlaždic odpovídá
 pořadí v `index.json`; nové položky se přidávají na konec. Změny se projeví po
 obnovení stránky, server index čte při každém požadavku.
 
-`GET /api/emergency` vrací veřejný seznam položek s `url` a `thumb`; soubory
-jsou dostupné pod `/media/...`. Index ani cesty mimo `music/`, `video/`,
+`GET /api/emergency` vrací veřejný seznam položek s `url`, `popup` a `thumb`;
+soubory jsou dostupné pod `/media/...`. Index ani cesty mimo `music/`, `video/`,
 `photo/` a `thumbs/` se neposílají. Video odpovídá na HTTP range requesty, takže
 lze přetáčet. Image obsahuje `ffmpeg`, `yt-dlp` a `Deno` (JavaScript runtime,
-který yt-dlp používá pro YouTube).
+který yt-dlp používá pro YouTube). `CONTENT_DIR` může být named volume i bind
+mount; adresář musí být zapisovatelný uživatelem kontejneru (uid 10001).
 
 ## Migrace starých databází
 

@@ -321,7 +321,14 @@ curl http://localhost:8080/api/meters/$SLUG/readings/all</code></pre>
               <pre><code>docker exec -it nahovnost-metr python -m app.content music "https://..."
 docker exec -it nahovnost-metr python -m app.content video "https://..."
 docker exec -it nahovnost-metr python -m app.content link "https://..." --title "Název"
+docker exec -it nahovnost-metr python -m app.content link "https://floppa.desktop31.eu/macka" --title "Mačka" --popup image
 docker exec -it nahovnost-metr python -m app.content list</code></pre>
+              <p>
+                <code>--popup</code> bez hodnoty znamená <code>image</code>;
+                možné hodnoty jsou <code>image</code>, <code>video</code> a
+                <code>iframe</code>. <code>--thumb URL</code> nastaví náhled
+                dlaždice.
+              </p>
               <p>
                 <code>GET /api/emergency</code> vrací veřejný seznam dlaždic a
                 soubory jsou dostupné pod <code>/media/...</code>.
@@ -504,6 +511,7 @@ docker exec -it nahovnost-metr python -m app.content list</code></pre>
           <pre><code>docker exec -it nahovnost-metr python -m app.content music "https://..."
 docker exec -it nahovnost-metr python -m app.content video "https://..."
 docker exec -it nahovnost-metr python -m app.content link "https://..." --title "Název"
+docker exec -it nahovnost-metr python -m app.content link "https://floppa.desktop31.eu/macka" --title "Mačka" --popup image
 
 docker cp foto.jpg nahovnost-metr:/tmp/foto.jpg
 docker exec -it nahovnost-metr python -m app.content photo /tmp/foto.jpg --title "Název"</code></pre>
@@ -546,6 +554,17 @@ docker exec -it nahovnost-metr python -m app.content photo /tmp/foto.jpg --title
           </button>
         </div>
         <div class="media-dialog-body" id="media-dialog-body"></div>
+        <div class="media-dialog-foot" id="media-dialog-foot" hidden>
+          <a
+            class="media-dialog-open"
+            id="media-dialog-open"
+            href="#"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            Otevřít v nové kartě
+          </a>
+        </div>
       </div>
     </dialog>
 

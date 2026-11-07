@@ -27,6 +27,7 @@ logger = logging.getLogger(__name__)
 CONTENT_DIR = Path(os.environ.get("CONTENT_DIR") or "data/content")
 
 KINDS = ("music", "video", "photo", "link")
+POPUP_KINDS = ("image", "video", "iframe")
 SUBDIRS = ("music", "video", "photo", "thumbs")
 
 AUDIO_EXTENSIONS = frozenset(
@@ -153,12 +154,22 @@ def _clean_item(raw: Any) -> dict[str, Any] | None:
         url = raw.get("url")
         if not _is_http_url(url):
             return None
+        popup = raw.get("popup")
+        if popup is not None and popup not in POPUP_KINDS:
+            return None
+        thumb = raw.get("thumb")
+        if thumb is not None:
+            if not _is_http_url(thumb):
+                return None
+            thumb = thumb.strip()
         return {
             "id": item_id,
             "type": kind,
             "title": title,
             "subtitle": subtitle,
             "url": url.strip(),
+            "popup": popup,
+            "thumb": thumb,
             "added_at": added_at,
         }
 
@@ -292,7 +303,8 @@ def public_items() -> list[dict[str, Any]]:
                     "title": item["title"],
                     "subtitle": item.get("subtitle"),
                     "url": item["url"],
-                    "thumb": None,
+                    "popup": item.get("popup"),
+                    "thumb": item.get("thumb"),
                     "mime": None,
                 }
             )
@@ -327,10 +339,27 @@ def add_link(
     url: str,
     title: str | None = None,
     subtitle: str | None = None,
+    popup: str | None = None,
+    thumb: str | None = None,
 ) -> dict[str, Any]:
     url = url.strip()
     if not _is_http_url(url):
         raise ContentError("URL must start with http:// or https://.")
+    if popup is not None and popup not in POPUP_KINDS:
+        raise ContentError(
+            "popup must be one of: image, video, iframe."
+        )
+    resolved_thumb = None
+    if thumb is not None:
+        thumb = thumb.strip()
+        if not _is_http_url(thumb):
+            raise ContentError(
+                "Thumb URL must start with http:// or https://."
+            )
+        resolved_thumb = thumb
+    if popup == "image" and resolved_thumb is None:
+        resolved_thumb = url
+
     items = load_items()
     item_id = _new_id({item["id"] for item in items})
     resolved_title = _clean_text(title, 200) or urlparse(url).netloc or url
@@ -340,6 +369,8 @@ def add_link(
         "title": resolved_title,
         "subtitle": _clean_text(subtitle, 200),
         "url": url,
+        "popup": popup,
+        "thumb": resolved_thumb,
         "added_at": time.time(),
     }
     _append_item(item)
@@ -543,6 +574,8 @@ def remove_item(item_id: str) -> dict[str, Any]:
 
 def _print_item(item: dict[str, Any]) -> None:
     target = item.get("url") or item.get("file") or ""
+    if item["type"] == "link" and item.get("popup"):
+        target = f"{target} [popup:{item['popup']}]"
     print(f"{item['id']}  {item['type']:<6}  {item['title']}  ({target})")
 
 
@@ -576,6 +609,23 @@ def main(argv: list[str] | None = None) -> int:
     link_parser.add_argument("url", help="Cílová adresa odkazu.")
     link_parser.add_argument("--title", help="Vlastní název dlaždice.")
     link_parser.add_argument("--subtitle", help="Volitelný podtitul.")
+    link_parser.add_argument(
+        "--popup",
+        nargs="?",
+        const="image",
+        choices=POPUP_KINDS,
+        help=(
+            "Zobrazit cíl v popupu místo nové karty. Bez hodnoty použije "
+            "image; možné hodnoty jsou image, video a iframe."
+        ),
+    )
+    link_parser.add_argument(
+        "--thumb",
+        help=(
+            "URL náhledu dlaždice. U --popup image se použije cíl odkazu, "
+            "pokud URL náhledu neuvedete."
+        ),
+    )
 
     subparsers.add_parser("list", help="Vypíše obsah stránky /emergency.")
 
@@ -594,7 +644,9 @@ def main(argv: list[str] | None = None) -> int:
             item = add_photo(args.path, args.title, args.subtitle)
             print(f"Přidána fotka: {item['title']} ({item['id']})")
         elif args.command == "link":
-            item = add_link(args.url, args.title, args.subtitle)
+            item = add_link(
+                args.url, args.title, args.subtitle, args.popup, args.thumb
+            )
             print(f"Přidán odkaz: {item['title']} ({item['id']})")
         elif args.command == "list":
             items = load_items()
