@@ -82,24 +82,57 @@ def get_meter(slug: str) -> Meter:
     return meter
 
 
+def _header_token(
+    x_api_token: str | None,
+    authorization: str | None,
+) -> str | None:
+    supplied = x_api_token
+    if not supplied and authorization:
+        scheme, _, credentials = authorization.partition(" ")
+        if scheme.lower() == "bearer":
+            supplied = credentials.strip()
+    return supplied
+
+
+def _unauthorized() -> HTTPException:
+    return HTTPException(
+        status_code=status.HTTP_401_UNAUTHORIZED,
+        detail="Missing or invalid API token.",
+        headers={"WWW-Authenticate": "Bearer"},
+    )
+
+
 def authorized_meter(
     meter: Meter = Depends(get_meter),
     x_api_token: str | None = Header(default=None),
     authorization: str | None = Header(default=None),
 ) -> Meter:
     """Accept `X-API-Token` or `Authorization: Bearer` for this meter."""
-    supplied = x_api_token
-    if not supplied and authorization:
-        scheme, _, credentials = authorization.partition(" ")
-        if scheme.lower() == "bearer":
-            supplied = credentials.strip()
+    supplied = _header_token(x_api_token, authorization)
     if not supplied or not hmac.compare_digest(supplied, meter.token):
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Missing or invalid API token.",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
+        raise _unauthorized()
     return meter
+
+
+def authorized_any_meter(
+    x_api_token: str | None = Header(default=None),
+    authorization: str | None = Header(default=None),
+) -> Meter:
+    """Resolve the meter from its unique token."""
+    supplied = _header_token(x_api_token, authorization)
+    if not supplied:
+        raise _unauthorized()
+    try:
+        meters = config.load_meters()
+    except ConfigError as error:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=str(error),
+        ) from error
+    for meter in meters:
+        if hmac.compare_digest(supplied, meter.token):
+            return meter
+    raise _unauthorized()
 
 
 class ReadingIn(BaseModel):
@@ -172,6 +205,19 @@ def create_reading(
     payload: ReadingIn,
     meter: Meter = Depends(authorized_meter),
 ) -> dict:
+    return db.add_reading(meter.slug, payload.value, payload.comment)
+
+
+@app.post(
+    "/api/readings",
+    response_model=ReadingOut,
+    status_code=status.HTTP_201_CREATED,
+)
+def create_reading_by_token(
+    payload: ReadingIn,
+    meter: Meter = Depends(authorized_any_meter),
+) -> dict:
+    """Store a reading for the meter identified by its unique token."""
     return db.add_reading(meter.slug, payload.value, payload.comment)
 
 

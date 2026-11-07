@@ -125,11 +125,6 @@
               </div>
 
               <form id="add-form" novalidate>
-                <div class="form-field" id="add-meter-field">
-                  <label for="add-meter">Měřidlo</label>
-                  <select id="add-meter" class="input select"></select>
-                </div>
-
                 <fieldset class="form-field">
                   <legend>Hodnota</legend>
                   <div class="value-inputs">
@@ -190,7 +185,8 @@
                     Smazat uložený token
                   </button>
                   <p class="form-help">
-                    Token se po úspěšném uložení zapamatuje v tomto prohlížeči.
+                    Měřidlo se určí podle tokenu. Token se po úspěšném uložení
+                    zapamatuje v tomto prohlížeči.
                   </p>
                 </div>
 
@@ -288,12 +284,14 @@
 
               <h3>Zápis hodnoty</h3>
               <p>
-                <code>POST /api/meters/{slug}/readings</code> s hlavičkou
+                <code>POST /api/readings</code> s hlavičkou
                 <code>X-API-Token</code> (nebo
-                <code>Authorization: Bearer</code>). Volitelný
-                <code>comment</code> může mít až 500 znaků.
+                <code>Authorization: Bearer</code>). Měřidlo se určí podle
+                unikátního tokenu. Volitelný <code>comment</code> může mít až
+                500 znaků. Starší cesta
+                <code>POST /api/meters/{slug}/readings</code> zůstává.
               </p>
-              <pre><code>curl -X POST http://localhost:8080/api/meters/$SLUG/readings \
+              <pre><code>curl -X POST http://localhost:8080/api/readings \
   -H "Content-Type: application/json" \
   -H "X-API-Token: $METER_TOKEN" \
   -d '{"value": 0.42, "comment": "ranní kontrola"}'</code></pre>

@@ -67,7 +67,6 @@
     addClose: document.getElementById("add-close"),
     addCancel: document.getElementById("add-cancel"),
     addForm: document.getElementById("add-form"),
-    addMeter: document.getElementById("add-meter"),
     addValueRange: document.getElementById("add-value-range"),
     addValueNumber: document.getElementById("add-value-number"),
     addComment: document.getElementById("add-comment"),
@@ -81,10 +80,9 @@
   };
 
   const TOKEN_PREFIX = "nahovnost-token:";
+  const LAST_METER_KEY = "nahovnost-last-meter";
 
-  let knownMeters = [];
   let currentMeterMeta = null;
-  let lastSelectedMeter = null;
   let refreshView = async () => {};
   let emergencyItems = [];
   let emergencyPlayingId = null;
@@ -388,74 +386,59 @@
     el.addStatus.classList.toggle("is-success", type === "success");
   }
 
+  function readLastMeterSlug() {
+    try {
+      const saved = localStorage.getItem(LAST_METER_KEY);
+      if (saved) return saved;
+      // Migrate the old UI when exactly one meter token is stored.
+      const slugs = [];
+      for (let index = 0; index < localStorage.length; index += 1) {
+        const key = localStorage.key(index);
+        if (!key || !key.startsWith(TOKEN_PREFIX)) continue;
+        const slug = key.slice(TOKEN_PREFIX.length);
+        if (slug) slugs.push(slug);
+      }
+      if (slugs.length === 1) {
+        localStorage.setItem(LAST_METER_KEY, slugs[0]);
+        return slugs[0];
+      }
+    } catch (error) {
+      /* storage may be unavailable */
+    }
+    return "";
+  }
+
+  function writeLastMeterSlug(slug) {
+    if (!slug) return;
+    try {
+      localStorage.setItem(LAST_METER_KEY, slug);
+    } catch (error) {
+      /* keep the form usable without persistence */
+    }
+  }
+
+  function removeLastMeterSlug() {
+    try {
+      localStorage.removeItem(LAST_METER_KEY);
+    } catch (error) {
+      /* nothing to do */
+    }
+  }
+
+  function addTokenSlug() {
+    return isDetail ? currentSlug : readLastMeterSlug();
+  }
+
   function syncAddTokenField(clearManual = false) {
-    const slug = el.addMeter.value;
+    const slug = addTokenSlug();
     const stored = readStoredToken(slug);
     if (clearManual || stored) el.addToken.value = "";
-    el.addToken.disabled = !slug || Boolean(stored);
+    el.addToken.disabled = Boolean(stored);
     el.addToken.placeholder = stored
       ? "Token je uložen v prohlížeči"
       : "Vložte token měřidla";
     el.addTokenClear.hidden = !stored;
-    el.addTokenClear.disabled = !slug;
-    el.addSubmit.disabled = !slug;
-  }
-
-  async function getAddMeters() {
-    if (isDetail && currentMeterMeta) return [currentMeterMeta];
-    if (!isDetail && knownMeters.length) return knownMeters;
-    const list = await fetchJSON("/api/meters");
-    knownMeters = Array.isArray(list.meters) ? list.meters : [];
-    if (isDetail) {
-      return knownMeters.filter((meter) => meter.slug === currentSlug);
-    }
-    return knownMeters;
-  }
-
-  async function populateAddMeters() {
-    el.addMeter.replaceChildren();
-    el.addMeter.disabled = false;
-    el.addSubmit.disabled = true;
-
-    let meters;
-    try {
-      meters = await getAddMeters();
-    } catch (error) {
-      setAddStatus("Měřidla se nepodařilo načíst.", "error");
-      el.addMeter.disabled = true;
-      syncAddTokenField(true);
-      return;
-    }
-
-    if (isDetail) {
-      const meter = meters[0] || {
-        slug: currentSlug,
-        name: currentMeterMeta ? currentMeterMeta.name : currentSlug,
-      };
-      el.addMeter.append(
-        new Option(meter.name || meter.slug, meter.slug)
-      );
-      el.addMeter.value = currentSlug;
-      el.addMeter.disabled = true;
-    } else if (!meters.length) {
-      el.addMeter.append(new Option("Žádná měřidla", ""));
-      el.addMeter.disabled = true;
-      setAddStatus("Nejsou dostupná žádná měřidla.", "error");
-    } else {
-      meters.forEach((meter) => {
-        el.addMeter.append(new Option(meter.name || meter.slug, meter.slug));
-      });
-      const preferred =
-        meters.find((meter) => meter.slug === lastSelectedMeter)?.slug ||
-        meters[0].slug;
-      el.addMeter.value = preferred;
-      lastSelectedMeter = preferred;
-    }
-
-    syncAddTokenField(true);
-    if (isDetail) {
-      setAddStatus("");
-    }
+    el.addTokenClear.disabled = !stored;
   }
 
   function openAddPanel() {
@@ -464,12 +447,11 @@
     el.addPanel.hidden = false;
     el.addToggle.setAttribute("aria-expanded", "true");
     positionAddPanel();
-    populateAddMeters().then(() => {
-      if (el.addPanel.hidden) return;
-      positionAddPanel();
-      if (el.addMeter.disabled) el.addValueRange.focus();
-      else el.addMeter.focus();
-    });
+    syncAddTokenField(true);
+    el.addSubmit.disabled = false;
+    el.addSubmit.textContent = "Uložit hodnotu";
+    if (el.addToken.disabled) el.addValueRange.focus();
+    else el.addToken.focus();
   }
 
   function closeAddPanel(returnFocus = true) {
@@ -520,16 +502,11 @@
     if (!el.addPanel.hidden) positionAddPanel();
   });
 
-  el.addMeter.addEventListener("change", () => {
-    lastSelectedMeter = el.addMeter.value;
-    syncAddTokenField(true);
-    setAddStatus("");
-  });
-
   el.addTokenClear.addEventListener("click", () => {
-    const slug = el.addMeter.value;
+    const slug = addTokenSlug();
     if (!slug) return;
     removeStoredToken(slug);
+    if (readLastMeterSlug() === slug) removeLastMeterSlug();
     syncAddTokenField(true);
     setAddStatus("Uložený token byl smazán.");
     el.addToken.focus();
@@ -548,16 +525,12 @@
 
   el.addForm.addEventListener("submit", async (event) => {
     event.preventDefault();
-    const slug = el.addMeter.value;
     const value = Number(el.addValueNumber.value.replace(",", "."));
     const comment = el.addComment.value.trim();
-    const stored = readStoredToken(slug);
+    const tokenSlug = addTokenSlug();
+    const stored = readStoredToken(tokenSlug);
     const token = stored || el.addToken.value.trim();
 
-    if (!slug) {
-      setAddStatus("Vyberte měřidlo.", "error");
-      return;
-    }
     if (!Number.isFinite(value) || value < 0 || value > 1) {
       setAddStatus("Hodnota musí být v rozsahu 0.00 až 1.00.", "error");
       el.addValueNumber.focus();
@@ -574,20 +547,20 @@
     el.addSubmit.textContent = "Ukládám…";
 
     try {
-      const response = await fetch(
-        `/api/meters/${encodeURIComponent(slug)}/readings`,
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            "X-API-Token": token,
-          },
-          body: JSON.stringify({
-            value,
-            ...(comment ? { comment } : {}),
-          }),
-        }
-      );
+      const url = isDetail
+        ? `/api/meters/${encodeURIComponent(currentSlug)}/readings`
+        : "/api/readings";
+      const response = await fetch(url, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-API-Token": token,
+        },
+        body: JSON.stringify({
+          value,
+          ...(comment ? { comment } : {}),
+        }),
+      });
 
       if (!response.ok) {
         let detail = "";
@@ -618,10 +591,12 @@
         return;
       }
 
-      if (!stored) {
-        writeStoredToken(slug, token);
-        syncAddTokenField(true);
-      }
+      const result = await response.json();
+      const meterSlug =
+        typeof result.meter === "string" ? result.meter : tokenSlug;
+      writeStoredToken(meterSlug, token);
+      writeLastMeterSlug(meterSlug);
+      syncAddTokenField(true);
       el.addComment.value = "";
       setAddStatus("Hodnota byla uložena.", "success");
       await refreshView();
@@ -630,6 +605,7 @@
       setAddStatus("Uložení se nepodařilo. Zkuste to znovu.", "error");
     } finally {
       el.addSubmit.textContent = "Uložit hodnotu";
+      el.addSubmit.disabled = false;
       syncAddTokenField();
     }
   });
@@ -1293,7 +1269,6 @@
     try {
       const list = await fetchJSON("/api/meters");
       const meters = Array.isArray(list.meters) ? list.meters : [];
-      knownMeters = meters;
       const results = await Promise.all(
         meters.map(async (meter) => {
           try {
@@ -1787,7 +1762,6 @@
         `/api/meters/${encodeURIComponent(currentSlug)}`
       );
       currentMeterMeta = meta;
-      knownMeters = [meta];
       el.meterTitle.textContent = meta.name;
       if (meta.description) {
         el.meterDescription.textContent = meta.description;

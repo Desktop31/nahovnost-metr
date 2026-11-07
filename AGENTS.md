@@ -59,16 +59,18 @@ METERS_CONFIG=data/meters.json DB_PATH=data/readings.db \
 - Timestamps are Unix seconds UTC. `readings_window` defaults to 24 h, caps chart
   points at `MAX_POINTS = 1500` (bucket average, newest comment per bucket) while
   stats use every sample. Retention is enforced on insert, not on reads.
-- API paths are per meter: `POST /api/meters/{slug}/readings`,
+- `POST /api/readings` stores a reading for the meter resolved by its unique
+  token. The per-meter paths remain for clients that know the slug:
+  `POST /api/meters/{slug}/readings`,
   `GET /api/meters/{slug}/readings?hours=24`, `GET /api/meters/{slug}/readings/all`.
   Metadata: `GET /api/meters` and `GET /api/meters/{slug}`.
 - Emergency: `GET /api/emergency` returns the public tile list and
   `GET /media/{path}` serves files from `CONTENT_DIR`. `app/content.py` rejects
   traversal, unknown directories and unsafe extensions. The web app never
   writes content; changes go through the CLI.
-- Reads are public; only POST requires the slug's token (`X-API-Token` or
-  Bearer). Comments are public data — never store secrets there. No CORS is
-  configured.
+- Reads are public; only POST requires a meter token (`X-API-Token` or
+  Bearer). `POST /api/readings` resolves the meter from that unique token.
+  Comments are public data — never store secrets there. No CORS is configured.
 - Keep the custom `RequestValidationError` handler: it prevents reflected input
   and a 500 when NaN/Infinity fails serialization.
 
@@ -104,12 +106,14 @@ METERS_CONFIG=data/meters.json DB_PATH=data/readings.db \
   height; its `mouseleave` lives on `#chart-live`, not the canvas.
 - Header logo is `app/static/logo.png` in a 40×40 slot. User-facing name is
   “Nahovnost metr”.
-- The topbar **+** form posts a reading. On `/` it has a meter selector; on
-  `/m/{slug}` the meter is fixed. The token is stored per meter under the
-  `nahovnost-token:<slug>` localStorage key after a successful POST; a stored
-  token disables the token field and exposes the delete-token button. Keep that
-  behavior when editing the form, and keep the mobile panel positioning in
-  `positionAddPanel` (fixed within the viewport).
+- The topbar **+** form posts a reading and has no meter selector: the token
+  identifies the meter. On `/` it posts to `POST /api/readings`; on
+  `/m/{slug}` it posts to the per-meter path. The token is stored per meter
+  under `nahovnost-token:<slug>` and the last-used slug under
+  `nahovnost-last-meter`; a stored token disables the token field and exposes
+  the delete-token button. If exactly one old per-meter token exists, it is
+  used automatically. Keep the mobile panel positioning in `positionAddPanel`
+  (fixed within the viewport).
 - API examples are duplicated in `README.md` and the topbar help panel
   (`#api-help` in `index.html`); update both for API changes.
 - UI changes should be checked at 320/390/1440 px, in both themes, with no

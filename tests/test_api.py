@@ -246,6 +246,37 @@ def test_ingest_accepts_header_and_bearer(client):
     assert bearer.json()["meter"] == "beta"
 
 
+def test_ingest_by_token_resolves_meter(client):
+    created = client.post(
+        "/api/readings", json={"value": 0.25}, headers=auth("alpha")
+    )
+    assert created.status_code == 201
+    assert created.json()["meter"] == "alpha"
+    assert created.json()["value"] == 0.25
+
+    bearer = client.post(
+        "/api/readings",
+        json={"value": 0.75},
+        headers={"Authorization": f"Bearer {TOKENS['beta']}"},
+    )
+    assert bearer.status_code == 201
+    assert bearer.json()["meter"] == "beta"
+
+
+def test_ingest_by_token_rejects_missing_or_bad_token(client):
+    assert (
+        client.post("/api/readings", json={"value": 0.5}).status_code == 401
+    )
+    assert (
+        client.post(
+            "/api/readings",
+            json={"value": 0.5},
+            headers={"X-API-Token": "wrong-token-0123456789"},
+        ).status_code
+        == 401
+    )
+
+
 @pytest.mark.parametrize("value", [-0.01, 1.01, 42, float("nan")])
 def test_ingest_rejects_out_of_range(client, value):
     response = client.post(

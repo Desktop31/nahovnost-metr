@@ -65,6 +65,7 @@ Formát konfigurace (vzor je v `meters.example.json`):
 | ------ | -------------------------------------- | ---------- | ------------------------------------------- |
 | `GET`  | `/api/meters`                          | ne         | Seznam měřidel bez tokenů.                   |
 | `GET`  | `/api/meters/{slug}`                   | ne         | Metadata jednoho měřidla.                    |
+| `POST` | `/api/readings`                        | token      | Uloží měření; měřidlo určí token.            |
 | `POST` | `/api/meters/{slug}/readings`          | token      | Uloží měření a volitelný `comment`.          |
 | `GET`  | `/api/meters/{slug}/readings`          | ne         | Nejnovější hodnota, body a statistiky.       |
 | `GET`  | `/api/meters/{slug}/readings/all`      | ne         | Všechna měření měřidla včetně komentářů.     |
@@ -73,18 +74,20 @@ Formát konfigurace (vzor je v `meters.example.json`):
 | `GET`  | `/api/health`                          | ne         | Healthcheck včetně kontroly konfigurace.     |
 | `GET`  | `/docs`                                | ne         | Interaktivní OpenAPI dokumentace.            |
 
-Zápis (komentář je volitelný, max. 500 znaků):
+Zápis (komentář je volitelný, max. 500 znaků). Token měřidlo jednoznačně
+určí, takže slug není potřeba:
 
 ```bash
-curl -X POST http://localhost:8080/api/meters/sklad/readings \
+curl -X POST http://localhost:8080/api/readings \
   -H "Content-Type: application/json" \
   -H "X-API-Token: $METER_TOKEN" \
   -d '{"value": 0.42, "comment": "ranní kontrola"}'
 ```
 
-Token lze poslat i jako `Authorization: Bearer <token>`. Token musí patřit
-danému měřidlu. Hodnoty mimo rozsah `0.00–1.00`, nečíselné vstupy a příliš
-dlouhé komentáře API odmítne s `422`.
+Starší klienti mohou použít i `POST /api/meters/{slug}/readings`; token musí
+patřit danému měřidlu. Token lze poslat i jako
+`Authorization: Bearer <token>`. Hodnoty mimo rozsah `0.00–1.00`, nečíselné
+vstupy a příliš dlouhé komentáře API odmítne s `422`.
 
 `GET /api/meters` vrací seznam měřidel bez tokenů, včetně volitelné barvy:
 
@@ -133,14 +136,17 @@ zprůměrují na maximálně 1500 bodů, statistika vždy počítá ze všech vz
 
 ## Přidání hodnoty v dashboardu
 
-Tlačítko **+** v horním baru otevře formulář pro zápis hodnoty. Na přehledu
-vyberete měřidlo, na detailu je pevně dané. Formulář obsahuje slider s ručním
-zápisem čísla, volitelný komentář a token měřidla.
+Tlačítko **+** v horním baru otevře formulář pro zápis hodnoty. Výběr měřidla
+už není potřeba: měřidlo se určí podle unikátního tokenu. Na detailu
+`/m/{slug}` se zápis posílá na dané měřidlo, na přehledu na `POST /api/readings`.
+Formulář obsahuje slider s ručním zápisem čísla, volitelný komentář a token.
 
 Token se po úspěšném zápisu uloží do `localStorage` prohlížeče pod klíčem
-`nahovnost-token:<slug>`. Při dalším otevření je pole tokenu zakázané a vedle
-něj je tlačítko **Smazat uložený token**. Token se neposílá do prohlížeče ze
-serveru; uživatel ho zadává sám.
+`nahovnost-token:<slug>`; poslední použité měřidlo pod
+`nahovnost-last-meter`. Pokud je pro poslední měřidlo token uložený, je pole
+tokenu zakázané a vedle něj je tlačítko **Smazat uložený token**. Token se
+neposílá do prohlížeče ze serveru; uživatel ho zadává sám. Starší uložený token
+jednoho měřidla se po otevření formuláře použije automaticky.
 
 ## Emergency
 
