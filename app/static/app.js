@@ -1024,6 +1024,13 @@
     container.append(item);
   }
 
+  function latestTimestamp(result) {
+    const latest = result.data && result.data.latest;
+    if (!latest) return -Infinity;
+    const value = Number(latest.created_at);
+    return Number.isFinite(value) ? value : -Infinity;
+  }
+
   function buildMeterCard(result) {
     const { meter, data, error } = result;
     const latest = data && data.latest ? data.latest : null;
@@ -1299,6 +1306,12 @@
           }
         })
       );
+      results.sort((a, b) => {
+        const aTime = latestTimestamp(a);
+        const bTime = latestTimestamp(b);
+        if (aTime === bTime) return 0;
+        return bTime > aTime ? 1 : -1;
+      });
 
       if (!meters.length) {
         if (overviewObserver) overviewObserver.disconnect();

@@ -279,9 +279,11 @@ média), ale ne hostitelský adresář s databází. Mimo kontejner je výchozí
 
 ## Vzhled
 
-Hlavní stránka je přehled všech měřidel s malými grafy; detail na `/m/{slug}`
-obsahuje velký graf, statistiky a komentáře. UI vychází z projektového design
-systému: Material 3 paleta jako CSS tokeny (`--color-*` v `:root` a `.dark`),
+Hlavní stránka je přehled všech měřidel s malými grafy; karty jsou seřazené
+podle času posledního měření od nejnovějšího, měřidla bez měření jsou na konci.
+Detail na `/m/{slug}` obsahuje velký graf, statistiky a komentáře. UI vychází
+z projektového design systému: Material 3 paleta jako CSS tokeny (`--color-*` v
+`:root` a `.dark`),
 Manrope pro nadpisy a čísla, Inter pro text a volbu motivu v hlavičce
 (systémový podle nastavení zařízení, světlý nebo tmavý). Fonty jsou
 self-hostované v `app/static/fonts` (licence SIL OFL).

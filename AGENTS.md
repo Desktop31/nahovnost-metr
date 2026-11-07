@@ -78,11 +78,15 @@ METERS_CONFIG=data/meters.json DB_PATH=data/readings.db \
   with the full chart; `/emergency` is the mood page. All three views live in
   `index.html` and are switched by the route parsed in `app.js`. The server
   serves the same HTML for all routes.
+- Overview cards are sorted by their latest `created_at` descending; meters
+  without a reading (or with a fetch error) come last. Keep the config order for
+  equal/missing timestamps.
 - The overview has a large red **EMERGENCY** link (`.emergency-cta`).
   `/emergency` renders tiles from `/api/emergency`: music uses one looping
   `<audio>` with play/pause; photos and videos open in the native
-  `<dialog id="media-dialog">`; links open in a new tab. Keep the content
-  public and read-only.
+  `<dialog id="media-dialog">`; links open in a new tab, or in the dialog when
+  their `popup` field is `image`, `video` or `iframe`. Keep the content public
+  and read-only.
 - Follow the available design-system reference. It is intentionally implemented
   without Tailwind/npm: Material 3 tokens live in `app/static/style.css` under
   `:root` and `.dark`, theme defaults to the system preference, and the choice
