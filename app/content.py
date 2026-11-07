@@ -422,6 +422,46 @@ def add_photo(
     return item
 
 
+def add_photo_bytes(
+    data: bytes,
+    suffix: str,
+    title: str | None = None,
+    subtitle: str | None = None,
+) -> dict[str, Any]:
+    """Add an uploaded photo without using a temporary file."""
+    extension = suffix.lower()
+    if extension not in IMAGE_EXTENSIONS:
+        raise ContentError(f"Unsupported photo extension: {extension or '(none)'}")
+    if not data:
+        raise ContentError("Photo is empty.")
+
+    ensure_layout()
+    items = load_items()
+    item_id = _new_id({item["id"] for item in items})
+    relative = f"photo/{item_id}{extension}"
+    destination = CONTENT_DIR / relative
+    try:
+        destination.write_bytes(data)
+    except OSError as error:
+        raise ContentError(f"Cannot write photo: {error}") from error
+
+    item = {
+        "id": item_id,
+        "type": "photo",
+        "title": _clean_text(title, 200) or "Fotka",
+        "subtitle": _clean_text(subtitle, 200),
+        "file": relative,
+        "thumb": None,
+        "added_at": time.time(),
+    }
+    try:
+        _append_item(item)
+    except Exception:
+        destination.unlink(missing_ok=True)
+        raise
+    return item
+
+
 def _newest_file(
     directory: Path,
     prefix: str,

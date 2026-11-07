@@ -7,8 +7,20 @@ import mimetypes
 import time
 from contextlib import asynccontextmanager
 from pathlib import Path
+from typing import Literal
 
-from fastapi import Depends, FastAPI, Header, HTTPException, Query, Response, status
+from fastapi import (
+    Depends,
+    FastAPI,
+    File,
+    Form,
+    Header,
+    HTTPException,
+    Query,
+    Response,
+    UploadFile,
+    status,
+)
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -22,6 +34,7 @@ for extension, mime_type in content.MEDIA_TYPES.items():
     mimetypes.add_type(mime_type, extension)
 
 STATIC_DIR = Path(__file__).parent / "static"
+MAX_PHOTO_BYTES = 20 * 1024 * 1024
 
 
 def _validate_config() -> None:
@@ -165,6 +178,14 @@ class ReadingOut(BaseModel):
     comment: str | None = None
 
 
+class LinkIn(BaseModel):
+    url: str = Field(min_length=1, max_length=2000)
+    title: str | None = Field(default=None, max_length=200)
+    subtitle: str | None = Field(default=None, max_length=200)
+    popup: Literal["image", "video", "iframe"] | None = None
+    thumb: str | None = Field(default=None, max_length=2000)
+
+
 @app.get("/api/health")
 def health() -> dict:
     try:
@@ -265,6 +286,78 @@ def emergency_content(response: Response) -> dict:
             detail=str(error),
         ) from error
     return {"items": items}
+
+
+@app.post(
+    "/api/emergency/photos",
+    status_code=status.HTTP_201_CREATED,
+)
+def add_emergency_photo(
+    file: UploadFile = File(...),
+    title: str | None = Form(default=None, max_length=200),
+    subtitle: str | None = Form(default=None, max_length=200),
+    meter: Meter = Depends(authorized_any_meter),
+) -> dict:
+    """Upload a photo into the emergency content library."""
+    filename = file.filename or ""
+    suffix = Path(filename).suffix.lower()
+    if suffix not in content.IMAGE_EXTENSIONS:
+        raise HTTPException(
+            status_code=422,
+            detail="Unsupported photo extension.",
+        )
+    try:
+        data = file.file.read(MAX_PHOTO_BYTES + 1)
+    except OSError as error:
+        raise HTTPException(
+            status_code=400,
+            detail="Cannot read uploaded photo.",
+        ) from error
+    finally:
+        file.file.close()
+    if len(data) > MAX_PHOTO_BYTES:
+        raise HTTPException(
+            status_code=413,
+            detail=f"Photo is too large (max {MAX_PHOTO_BYTES // (1024 * 1024)} MB).",
+        )
+    try:
+        item = content.add_photo_bytes(
+            data,
+            suffix,
+            title=title or Path(filename).stem,
+            subtitle=subtitle,
+        )
+    except content.ContentError as error:
+        raise HTTPException(
+            status_code=422,
+            detail=str(error),
+        ) from error
+    return {"id": item["id"], "meter": meter.slug}
+
+
+@app.post(
+    "/api/emergency/links",
+    status_code=status.HTTP_201_CREATED,
+)
+def add_emergency_link(
+    payload: LinkIn,
+    meter: Meter = Depends(authorized_any_meter),
+) -> dict:
+    """Add a link tile into the emergency content library."""
+    try:
+        item = content.add_link(
+            payload.url,
+            payload.title,
+            payload.subtitle,
+            payload.popup,
+            payload.thumb,
+        )
+    except content.ContentError as error:
+        raise HTTPException(
+            status_code=422,
+            detail=str(error),
+        ) from error
+    return {"id": item["id"], "meter": meter.slug}
 
 
 @app.get("/media/{media_path:path}", include_in_schema=False)

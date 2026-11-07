@@ -33,6 +33,7 @@ import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
 from app import config, content, db  # noqa: E402
+from app import main as main_module  # noqa: E402
 from app.main import app  # noqa: E402
 
 TOKENS = {meter["slug"]: meter["token"] for meter in METERS}
@@ -126,6 +127,108 @@ def test_emergency_lists_link_popup(client, tmp_path, monkeypatch):
     assert items[0]["type"] == "link"
     assert items[0]["popup"] == "image"
     assert items[0]["thumb"] == "https://example.com/cat"
+
+
+def test_emergency_content_add_requires_token(client, tmp_path, monkeypatch):
+    monkeypatch.setattr(content, "CONTENT_DIR", tmp_path / "content")
+    content.ensure_layout()
+
+    link = client.post(
+        "/api/emergency/links",
+        json={"url": "https://example.com"},
+    )
+    assert link.status_code == 401
+    photo = client.post(
+        "/api/emergency/photos",
+        files={"file": ("photo.png", b"image", "image/png")},
+    )
+    assert photo.status_code == 401
+
+
+def test_emergency_photo_upload(client, tmp_path, monkeypatch):
+    monkeypatch.setattr(content, "CONTENT_DIR", tmp_path / "content")
+    content.ensure_layout()
+
+    response = client.post(
+        "/api/emergency/photos",
+        files={"file": ("cat.png", b"fake-image", "image/png")},
+        data={"title": "Kočka", "subtitle": "Foto"},
+        headers=auth("alpha"),
+    )
+    assert response.status_code == 201
+    body = response.json()
+    assert body["meter"] == "alpha"
+
+    items = client.get("/api/emergency").json()["items"]
+    uploaded = next(item for item in items if item["id"] == body["id"])
+    assert uploaded["type"] == "photo"
+    assert uploaded["title"] == "Kočka"
+    assert uploaded["subtitle"] == "Foto"
+    assert uploaded["url"].startswith("/media/photo/")
+
+    media = client.get(uploaded["url"])
+    assert media.status_code == 200
+    assert media.content == b"fake-image"
+
+
+def test_emergency_photo_upload_rejects_bad_extension(client, tmp_path, monkeypatch):
+    monkeypatch.setattr(content, "CONTENT_DIR", tmp_path / "content")
+    content.ensure_layout()
+
+    response = client.post(
+        "/api/emergency/photos",
+        files={"file": ("cat.svg", b"<svg/>", "image/svg+xml")},
+        headers=auth("alpha"),
+    )
+    assert response.status_code == 422
+
+
+def test_emergency_photo_upload_rejects_large_file(client, monkeypatch):
+    monkeypatch.setattr(main_module, "MAX_PHOTO_BYTES", 4)
+    response = client.post(
+        "/api/emergency/photos",
+        files={"file": ("big.png", b"12345", "image/png")},
+        headers=auth("alpha"),
+    )
+    assert response.status_code == 413
+
+
+def test_emergency_link_add(client, tmp_path, monkeypatch):
+    monkeypatch.setattr(content, "CONTENT_DIR", tmp_path / "content")
+    content.ensure_layout()
+
+    response = client.post(
+        "/api/emergency/links",
+        json={
+            "url": "https://example.com/cat",
+            "title": "Mačka",
+            "subtitle": "Odkaz",
+            "popup": "image",
+            "thumb": "https://example.com/cat",
+        },
+        headers=auth("beta"),
+    )
+    assert response.status_code == 201
+    body = response.json()
+    assert body["meter"] == "beta"
+
+    items = client.get("/api/emergency").json()["items"]
+    item = next(entry for entry in items if entry["id"] == body["id"])
+    assert item["type"] == "link"
+    assert item["popup"] == "image"
+    assert item["thumb"] == "https://example.com/cat"
+
+
+def test_emergency_link_add_rejects_invalid_url(client, tmp_path, monkeypatch):
+    monkeypatch.setattr(content, "CONTENT_DIR", tmp_path / "content")
+    content.ensure_layout()
+
+    response = client.post(
+        "/api/emergency/links",
+        json={"url": "javascript:alert(1)"},
+        headers=auth("alpha"),
+    )
+    assert response.status_code == 422
 
 
 def test_emergency_lists_and_serves_media(client, tmp_path, monkeypatch):

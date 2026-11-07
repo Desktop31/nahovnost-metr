@@ -99,6 +99,21 @@ def test_add_photo_copies_file_and_uses_it_as_thumb(library, tmp_path):
         content.add_photo(unsupported)
 
 
+def test_add_photo_bytes(library):
+    item = content.add_photo_bytes(b"uploaded", ".png", "Fotka", "Popis")
+    assert (library / item["file"]).read_bytes() == b"uploaded"
+
+    public = content.public_items()[0]
+    assert public["title"] == "Fotka"
+    assert public["subtitle"] == "Popis"
+    assert public["mime"] == "image/png"
+
+    with pytest.raises(content.ContentError):
+        content.add_photo_bytes(b"", ".png")
+    with pytest.raises(content.ContentError):
+        content.add_photo_bytes(b"data", ".svg")
+
+
 def test_remove_item_deletes_media_file(library, tmp_path):
     source = tmp_path / "photo.png"
     source.write_bytes(b"photo")

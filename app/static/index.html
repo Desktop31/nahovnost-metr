@@ -311,10 +311,11 @@ curl http://localhost:8080/api/meters/$SLUG/readings/all</code></pre>
 
               <h3>Emergency</h3>
               <p>
-                Obsah stránky <a href="/emergency">/emergency</a> se přidává
-                příkazem v kontejneru. Hudbu a videa stahuje
-                <code>yt-dlp</code> do volume <code>content</code>; fotky se
-                nejprve zkopírují přes <code>docker cp</code>.
+                Fotku nebo odkaz přidejte tlačítkem <strong>Přidat</strong>
+                přímo na <a href="/emergency">/emergency</a>; stačí libovolný
+                platný token měřidla a používá se i token uložený v prohlížeči.
+                Hudbu a videa stahuje <code>yt-dlp</code> do volume
+                <code>content</code> přes CLI.
               </p>
               <pre><code>docker exec -it nahovnost-metr python -m app.content music "https://..."
 docker exec -it nahovnost-metr python -m app.content video "https://..."
@@ -330,6 +331,13 @@ docker exec -it nahovnost-metr python -m app.content list</code></pre>
               <p>
                 <code>GET /api/emergency</code> vrací veřejný seznam dlaždic a
                 soubory jsou dostupné pod <code>/media/...</code>.
+              </p>
+              <p>
+                <code>POST /api/emergency/photos</code> (multipart:
+                <code>file</code>, <code>title</code>, <code>subtitle</code>) a
+                <code>POST /api/emergency/links</code> (JSON: <code>url</code>,
+                <code>title</code>, <code>subtitle</code>, <code>popup</code>,
+                <code>thumb</code>) vyžadují token.
               </p>
 
               <h3>Dokumentace</h3>
@@ -483,12 +491,21 @@ docker exec -it nahovnost-metr python -m app.content list</code></pre>
       <main class="content" id="emergency-view" hidden>
         <div class="detail-head">
           <a class="back-link" href="/">← Zpět na přehled</a>
-          <div class="detail-title">
-            <h2>Emergency</h2>
-            <p>
-              Hudba hraje v zacyklení. Fotky a videa se otevřou v popupu, odkazy
-              v nové kartě.
-            </p>
+          <div class="emergency-head-row">
+            <div class="detail-title">
+              <h2>Emergency</h2>
+              <p>
+                Hudba hraje v zacyklení. Fotky a videa se otevřou v popupu,
+                odkazy v nové kartě.
+              </p>
+            </div>
+            <button
+              type="button"
+              class="btn btn--primary"
+              id="emergency-add-toggle"
+            >
+              Přidat
+            </button>
           </div>
         </div>
 
@@ -502,9 +519,9 @@ docker exec -it nahovnost-metr python -m app.content list</code></pre>
         <section class="card overview-empty" id="emergency-empty" hidden>
           <h2>Zatím žádný obsah</h2>
           <p>
-            Hudbu, video nebo odkaz přidejte příkazem v kontejneru. Fotku
-            nejprve zkopírujte do kontejneru a pak ji přidejte stejným
-            nástrojem.
+            Fotku nebo odkaz přidejte tlačítkem <strong>Přidat</strong> přímo
+            na této stránce. Hudbu a video přidejte příkazem v kontejneru;
+            fotku lze nahrát i tam.
           </p>
           <pre><code>docker exec -it nahovnost-metr python -m app.content music "https://..."
 docker exec -it nahovnost-metr python -m app.content video "https://..."
@@ -563,6 +580,154 @@ docker exec -it nahovnost-metr python -m app.content photo /tmp/foto.jpg --title
             Otevřít v nové kartě
           </a>
         </div>
+      </div>
+    </dialog>
+
+    <dialog
+      class="content-dialog"
+      id="content-dialog"
+      aria-labelledby="content-dialog-title"
+    >
+      <div class="content-dialog-inner">
+        <div class="content-dialog-head">
+          <h2 id="content-dialog-title">Přidat obsah</h2>
+          <button
+            type="button"
+            class="btn btn--outline btn--icon"
+            id="content-dialog-close"
+            aria-label="Zavřít přidávání"
+          >
+            <svg
+              viewBox="0 0 24 24"
+              width="24"
+              height="24"
+              fill="currentColor"
+              aria-hidden="true"
+            >
+              <path
+                d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"
+              />
+            </svg>
+          </button>
+        </div>
+
+        <form id="content-form" class="content-form" novalidate>
+          <div class="form-field">
+            <label for="content-type">Typ</label>
+            <select id="content-type" class="input">
+              <option value="photo">Fotka</option>
+              <option value="link">Odkaz</option>
+            </select>
+          </div>
+
+          <div class="form-field" id="content-photo-field">
+            <label for="content-photo">Obrázek</label>
+            <input
+              type="file"
+              class="input"
+              id="content-photo"
+              accept="image/jpeg,image/png,image/webp,image/gif,image/avif"
+            />
+            <p class="form-help">
+              Max. 20 MB; JPEG, PNG, WebP, GIF nebo AVIF.
+            </p>
+          </div>
+
+          <div class="form-field" id="content-url-field" hidden>
+            <label for="content-url">URL odkazu</label>
+            <input
+              type="url"
+              class="input"
+              id="content-url"
+              placeholder="https://..."
+            />
+          </div>
+
+          <div class="form-field" id="content-popup-field" hidden>
+            <label for="content-popup">Zobrazení</label>
+            <select id="content-popup" class="input">
+              <option value="">Nová karta</option>
+              <option value="image">Fotka v popupu</option>
+              <option value="video">Video v popupu</option>
+              <option value="iframe">Stránka v iframe</option>
+            </select>
+          </div>
+
+          <div class="form-field" id="content-thumb-field" hidden>
+            <label for="content-thumb">
+              URL náhledu <span class="optional">(volitelné)</span>
+            </label>
+            <input
+              type="url"
+              class="input"
+              id="content-thumb"
+              placeholder="https://..."
+            />
+          </div>
+
+          <div class="form-field">
+            <label for="content-title">
+              Název <span class="optional">(volitelný)</span>
+            </label>
+            <input
+              type="text"
+              class="input"
+              id="content-title"
+              maxlength="200"
+            />
+          </div>
+
+          <div class="form-field">
+            <label for="content-subtitle">
+              Podtitul <span class="optional">(volitelný)</span>
+            </label>
+            <input
+              type="text"
+              class="input"
+              id="content-subtitle"
+              maxlength="200"
+            />
+          </div>
+
+          <div class="form-field">
+            <label for="content-token">Token</label>
+            <input
+              type="password"
+              class="input"
+              id="content-token"
+              autocomplete="off"
+              spellcheck="false"
+              placeholder="Vložte token měřidla"
+            />
+            <button
+              type="button"
+              class="btn btn--outline token-clear"
+              id="content-token-clear"
+              hidden
+            >
+              Smazat uložený token
+            </button>
+            <p class="form-help">
+              Použijte libovolný platný token měřidla. Token se po úspěšném
+              uložení zapamatuje v tomto prohlížeči.
+            </p>
+          </div>
+
+          <p class="form-status" id="content-status" role="status" hidden></p>
+
+          <div class="form-actions">
+            <button
+              type="button"
+              class="btn btn--outline"
+              id="content-cancel"
+            >
+              Zavřít
+            </button>
+            <button type="submit" class="btn btn--primary" id="content-submit">
+              Přidat
+            </button>
+          </div>
+        </form>
       </div>
     </dialog>
 

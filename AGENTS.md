@@ -43,7 +43,8 @@ METERS_CONFIG=data/meters.json DB_PATH=data/readings.db \
   `/media/`; `index.json` is not served. Add music/video with
   `python -m app.content music|video URL`, photos with `photo PATH`, links with
   `link URL --title ...` (add `--popup image|video|iframe` to open the target
-  in the media dialog; `--thumb URL` sets the tile image); use `list` and
+  in the media dialog; `--thumb URL` sets the tile image). Photos and links can
+  also be added from `/emergency` with any valid meter token; use `list` and
   `remove ID` for maintenance.
 - `.env` is optional and only carries `PORT` / `RETENTION_DAYS` / optional
   `METERS_CONFIG` / optional `CONTENT_DIR`; there is no global `API_TOKEN`.
@@ -65,9 +66,11 @@ METERS_CONFIG=data/meters.json DB_PATH=data/readings.db \
   `GET /api/meters/{slug}/readings?hours=24`, `GET /api/meters/{slug}/readings/all`.
   Metadata: `GET /api/meters` and `GET /api/meters/{slug}`.
 - Emergency: `GET /api/emergency` returns the public tile list and
-  `GET /media/{path}` serves files from `CONTENT_DIR`. `app/content.py` rejects
-  traversal, unknown directories and unsafe extensions. The web app never
-  writes content; changes go through the CLI.
+  `GET /media/{path}` serves files from `CONTENT_DIR`.
+  `POST /api/emergency/photos` (multipart) and
+  `POST /api/emergency/links` (JSON) add content and require any valid meter
+  token. Music/video still go through the yt-dlp CLI. `app/content.py` rejects
+  traversal, unknown directories, unsafe extensions and oversized uploads.
 - Reads are public; only POST requires a meter token (`X-API-Token` or
   Bearer). `POST /api/readings` resolves the meter from that unique token.
   Comments are public data — never store secrets there. No CORS is configured.
@@ -87,8 +90,11 @@ METERS_CONFIG=data/meters.json DB_PATH=data/readings.db \
   `/emergency` renders tiles from `/api/emergency`: music uses one looping
   `<audio>` with play/pause; photos and videos open in the native
   `<dialog id="media-dialog">`; links open in a new tab, or in the dialog when
-  their `popup` field is `image`, `video` or `iframe`. Keep the content public
-  and read-only.
+  their `popup` field is `image`, `video` or `iframe`. Content is public for
+  reads; additions require a valid meter token.
+- `/emergency` has a **Přidat** dialog for photo uploads and links. It accepts
+  any valid meter token and shares the stored-token / last-meter behavior with
+  the **+** reading form; music/video remain CLI-only.
 - Follow the available design-system reference. It is intentionally implemented
   without Tailwind/npm: Material 3 tokens live in `app/static/style.css` under
   `:root` and `.dark`, theme defaults to the system preference, and the choice
@@ -123,6 +129,8 @@ METERS_CONFIG=data/meters.json DB_PATH=data/readings.db \
 
 - `tests/test_api.py` writes a temporary meters config and sets `METERS_CONFIG`,
   `DB_PATH` and `CONTENT_DIR` before importing the app; keep that import order.
+  It covers the token-only reading endpoint and web content adds (photo upload
+  and link).
 - All tests share one temporary SQLite DB. Do not assume an empty table; insert
   data inside the test and use assertions tolerant of earlier rows. Emergency
   tests monkeypatch `content.CONTENT_DIR` to an isolated temporary directory.

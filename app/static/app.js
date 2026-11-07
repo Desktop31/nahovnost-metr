@@ -4,6 +4,7 @@
   const REFRESH_MS = 30_000;
   const HOURS = 24;
   const THEME_KEY = "nahovnost-theme";
+  const MAX_PHOTO_BYTES = 20 * 1024 * 1024;
   const PAD = { top: 16, right: 16, bottom: 32, left: 48 };
   const MINI_PAD = { top: 10, right: 10, bottom: 8, left: 36 };
 
@@ -27,6 +28,26 @@
     emergencyStatus: document.getElementById("emergency-status"),
     emergencyEmpty: document.getElementById("emergency-empty"),
     emergencyAudio: document.getElementById("emergency-audio"),
+    emergencyAddToggle: document.getElementById("emergency-add-toggle"),
+    contentDialog: document.getElementById("content-dialog"),
+    contentDialogClose: document.getElementById("content-dialog-close"),
+    contentForm: document.getElementById("content-form"),
+    contentType: document.getElementById("content-type"),
+    contentPhotoField: document.getElementById("content-photo-field"),
+    contentPhoto: document.getElementById("content-photo"),
+    contentUrlField: document.getElementById("content-url-field"),
+    contentUrl: document.getElementById("content-url"),
+    contentPopupField: document.getElementById("content-popup-field"),
+    contentPopup: document.getElementById("content-popup"),
+    contentThumbField: document.getElementById("content-thumb-field"),
+    contentThumb: document.getElementById("content-thumb"),
+    contentTitle: document.getElementById("content-title"),
+    contentSubtitle: document.getElementById("content-subtitle"),
+    contentToken: document.getElementById("content-token"),
+    contentTokenClear: document.getElementById("content-token-clear"),
+    contentStatus: document.getElementById("content-status"),
+    contentSubmit: document.getElementById("content-submit"),
+    contentCancel: document.getElementById("content-cancel"),
     mediaDialog: document.getElementById("media-dialog"),
     mediaDialogTitle: document.getElementById("media-dialog-title"),
     mediaDialogBody: document.getElementById("media-dialog-body"),
@@ -958,6 +979,207 @@
     el.emergencyAudio.loop = true;
     loadEmergency();
   }
+
+  function setContentStatus(text, type) {
+    el.contentStatus.textContent = text || "";
+    el.contentStatus.hidden = !text;
+    el.contentStatus.classList.toggle("is-error", type === "error");
+    el.contentStatus.classList.toggle("is-success", type === "success");
+  }
+
+  function syncContentTypeFields() {
+    const isLink = el.contentType.value === "link";
+    el.contentPhotoField.hidden = isLink;
+    el.contentUrlField.hidden = !isLink;
+    el.contentPopupField.hidden = !isLink;
+    el.contentThumbField.hidden = !isLink;
+  }
+
+  function syncContentTokenField(clearManual = false) {
+    const slug = addTokenSlug();
+    const stored = readStoredToken(slug);
+    if (clearManual || stored) el.contentToken.value = "";
+    el.contentToken.disabled = Boolean(stored);
+    el.contentToken.placeholder = stored
+      ? "Token je uložen v prohlížeči"
+      : "Vložte token měřidla";
+    el.contentTokenClear.hidden = !stored;
+    el.contentTokenClear.disabled = !stored;
+  }
+
+  function openContentDialog() {
+    el.contentForm.reset();
+    syncContentTypeFields();
+    syncContentTokenField(true);
+    setContentStatus("");
+    el.contentSubmit.disabled = false;
+    el.contentSubmit.textContent = "Přidat";
+    if (!el.contentDialog.open) {
+      if (typeof el.contentDialog.showModal === "function") {
+        el.contentDialog.showModal();
+      } else {
+        el.contentDialog.setAttribute("open", "");
+      }
+    }
+    el.contentType.focus();
+  }
+
+  function closeContentDialog() {
+    setContentStatus("");
+    el.contentSubmit.disabled = false;
+    el.contentSubmit.textContent = "Přidat";
+    if (typeof el.contentDialog.close === "function" && el.contentDialog.open) {
+      el.contentDialog.close();
+      return;
+    }
+    el.contentDialog.removeAttribute("open");
+  }
+
+  el.emergencyAddToggle.addEventListener("click", openContentDialog);
+  el.contentDialogClose.addEventListener("click", closeContentDialog);
+  el.contentCancel.addEventListener("click", closeContentDialog);
+  el.contentDialog.addEventListener("cancel", closeContentDialog);
+  el.contentDialog.addEventListener("click", (event) => {
+    if (event.target === el.contentDialog) closeContentDialog();
+  });
+  el.contentType.addEventListener("change", () => {
+    syncContentTypeFields();
+    setContentStatus("");
+  });
+  el.contentTokenClear.addEventListener("click", () => {
+    const slug = addTokenSlug();
+    if (slug) removeStoredToken(slug);
+    if (readLastMeterSlug() === slug) removeLastMeterSlug();
+    syncContentTokenField(true);
+    setContentStatus("Uložený token byl smazán.");
+    el.contentToken.focus();
+  });
+  el.contentPhoto.addEventListener("change", () => {
+    const file = el.contentPhoto.files[0];
+    if (file && !el.contentTitle.value.trim()) {
+      el.contentTitle.value = file.name.replace(/\.[^.]+$/, "");
+    }
+  });
+
+  el.contentForm.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const type = el.contentType.value;
+    const title = el.contentTitle.value.trim();
+    const subtitle = el.contentSubtitle.value.trim();
+    const tokenSlug = addTokenSlug();
+    const stored = readStoredToken(tokenSlug);
+    const token = stored || el.contentToken.value.trim();
+    const file = el.contentPhoto.files[0];
+
+    if (type === "photo") {
+      if (!file) {
+        setContentStatus("Vyberte obrázek.", "error");
+        el.contentPhoto.focus();
+        return;
+      }
+      if (file.size > MAX_PHOTO_BYTES) {
+        setContentStatus("Obrázek je příliš velký (max. 20 MB).", "error");
+        return;
+      }
+    } else if (!el.contentUrl.value.trim()) {
+      setContentStatus("Vložte URL odkazu.", "error");
+      el.contentUrl.focus();
+      return;
+    }
+    if (!token) {
+      setContentStatus("Vložte token měřidla.", "error");
+      el.contentToken.focus();
+      return;
+    }
+
+    setContentStatus("");
+    el.contentSubmit.disabled = true;
+    el.contentSubmit.textContent = "Přidávám…";
+
+    try {
+      let response;
+      if (type === "photo") {
+        const data = new FormData();
+        data.append("file", file);
+        if (title) data.append("title", title);
+        if (subtitle) data.append("subtitle", subtitle);
+        response = await fetch("/api/emergency/photos", {
+          method: "POST",
+          headers: { "X-API-Token": token },
+          body: data,
+        });
+      } else {
+        const thumb = el.contentThumb.value.trim();
+        response = await fetch("/api/emergency/links", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "X-API-Token": token,
+          },
+          body: JSON.stringify({
+            url: el.contentUrl.value.trim(),
+            ...(title ? { title } : {}),
+            ...(subtitle ? { subtitle } : {}),
+            popup: el.contentPopup.value || null,
+            ...(thumb ? { thumb } : {}),
+          }),
+        });
+      }
+
+      if (!response.ok) {
+        let detail = "";
+        try {
+          const body = await response.json();
+          if (typeof body.detail === "string") detail = body.detail;
+          else if (Array.isArray(body.detail)) {
+            detail = "Zkontrolujte zadané údaje.";
+          }
+        } catch (error) {
+          /* use the generic message */
+        }
+        if (response.status === 401) {
+          setContentStatus(
+            stored
+              ? "Uložený token je neplatný. Smažte ho a vložte nový."
+              : "Token je neplatný.",
+            "error"
+          );
+        } else if (response.status === 413) {
+          setContentStatus(
+            "Obrázek je příliš velký (max. 20 MB).",
+            "error"
+          );
+        } else if (response.status === 422) {
+          setContentStatus(
+            "Zkontrolujte zadané údaje (URL, název nebo formát obrázku).",
+            "error"
+          );
+        } else {
+          setContentStatus(
+            detail || `Přidání selhalo (HTTP ${response.status}).`,
+            "error"
+          );
+        }
+        return;
+      }
+
+      const result = await response.json();
+      const meterSlug =
+        typeof result.meter === "string" ? result.meter : tokenSlug;
+      writeStoredToken(meterSlug, token);
+      writeLastMeterSlug(meterSlug);
+      syncContentTokenField(true);
+      closeContentDialog();
+      await loadEmergency();
+      el.lastRefresh.textContent = "Obsah byl přidán.";
+    } catch (error) {
+      console.error("Přidání obsahu selhalo:", error);
+      setContentStatus("Přidání se nepodařilo. Zkuste to znovu.", "error");
+    } finally {
+      el.contentSubmit.disabled = false;
+      el.contentSubmit.textContent = "Přidat";
+    }
+  });
 
   el.mediaDialogClose.addEventListener("click", closeMediaDialog);
   el.mediaDialog.addEventListener("cancel", () => {

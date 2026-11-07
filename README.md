@@ -70,6 +70,8 @@ Formát konfigurace (vzor je v `meters.example.json`):
 | `GET`  | `/api/meters/{slug}/readings`          | ne         | Nejnovější hodnota, body a statistiky.       |
 | `GET`  | `/api/meters/{slug}/readings/all`      | ne         | Všechna měření měřidla včetně komentářů.     |
 | `GET`  | `/api/emergency`                       | ne         | Obsah stránky `/emergency`.                  |
+| `POST` | `/api/emergency/photos`                | token      | Nahraje fotku (multipart).                   |
+| `POST` | `/api/emergency/links`                 | token      | Přidá dlaždici odkazu (JSON).                |
 | `GET`  | `/media/{path}`                        | ne         | Média z volume `content` (s range requesty). |
 | `GET`  | `/api/health`                          | ne         | Healthcheck včetně kontroly konfigurace.     |
 | `GET`  | `/docs`                                | ne         | Interaktivní OpenAPI dokumentace.            |
@@ -160,9 +162,11 @@ Na přehledu je velké červené tlačítko **EMERGENCY**, které vede na
 - **odkaz** – otevře se v nové kartě; s `--popup` se cíl zobrazí v popupu
   (obrázek, video nebo iframe).
 
-Obsah se needituje ve webovém rozhraní. Spravuje se příkazem v kontejneru;
-hudbu a videa stahuje `yt-dlp` do volume `content`. Fotky se nejprve zkopírují
-do kontejneru. Metadata (název, pořadí, odkazy) drží `/content/index.json`.
+Fotku nebo odkaz lze přidat tlačítkem **Přidat** přímo na stránce. Stačí
+libovolný platný token měřidla; používá se i token uložený v prohlížeči.
+Hudbu a videa stahuje `yt-dlp` do volume `content` příkazem v kontejneru.
+Ostatní úpravy a mazání se dělají přes CLI. Metadata (název, pořadí, odkazy)
+drží `/content/index.json`.
 
 ```bash
 # Hudba a video přes yt-dlp
@@ -188,6 +192,10 @@ znamená `image`; možné hodnoty jsou `image`, `video` a `iframe`. U
 `--thumb URL`. `--thumb` lze použít i u běžného odkazu. Pořadí dlaždic odpovídá
 pořadí v `index.json`; nové položky se přidávají na konec. Změny se projeví po
 obnovení stránky, server index čte při každém požadavku.
+
+Webový formulář nahrává fotky (max. 20 MB; JPEG, PNG, WebP, GIF, AVIF) a
+přidává odkazy včetně `popup` režimu. Oba endpointy vyžadují
+`X-API-Token` s libovolným platným tokenem měřidla.
 
 `GET /api/emergency` vrací veřejný seznam položek s `url`, `popup` a `thumb`;
 soubory jsou dostupné pod `/media/...`. Index ani cesty mimo `music/`, `video/`,
