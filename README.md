@@ -72,6 +72,8 @@ Formát konfigurace (vzor je v `meters.example.json`):
 | `GET`  | `/api/emergency`                       | ne         | Obsah stránky `/emergency`.                  |
 | `POST` | `/api/emergency/photos`                | token      | Nahraje fotku (multipart).                   |
 | `POST` | `/api/emergency/links`                 | token      | Přidá dlaždici odkazu (JSON).                |
+| `POST` | `/api/emergency/music`                 | token      | Zařadí hudbu do fronty stahování (202).      |
+| `GET`  | `/api/emergency/jobs`                  | ne         | Stav fronty stahování hudby.                 |
 | `GET`  | `/media/{path}`                        | ne         | Média z volume `content` (s range requesty). |
 | `GET`  | `/api/health`                          | ne         | Healthcheck včetně kontroly konfigurace.     |
 | `GET`  | `/docs`                                | ne         | Interaktivní OpenAPI dokumentace.            |
@@ -164,9 +166,10 @@ Na přehledu je velké červené tlačítko **EMERGENCY**, které vede na
 
 Fotku nebo odkaz lze přidat tlačítkem **Přidat** přímo na stránce. Stačí
 libovolný platný token měřidla; používá se i token uložený v prohlížeči.
-Hudbu a videa stahuje `yt-dlp` do volume `content` příkazem v kontejneru.
-Ostatní úpravy a mazání se dělají přes CLI. Metadata (název, pořadí, odkazy)
-drží `/content/index.json`.
+Hudbu lze tlačítkem **Přidat** zařadit do asynchronní fronty stahování; stav
+fronty je vidět na stránce. Video zůstává kvůli velikosti na CLI přes
+`yt-dlp`. Ostatní úpravy a mazání se dělají přes CLI. Metadata (název, pořadí,
+odkazy) drží `/content/index.json`.
 
 ```bash
 # Hudba a video přes yt-dlp
@@ -193,9 +196,13 @@ znamená `image`; možné hodnoty jsou `image`, `video` a `iframe`. U
 pořadí v `index.json`; nové položky se přidávají na konec. Změny se projeví po
 obnovení stránky, server index čte při každém požadavku.
 
-Webový formulář nahrává fotky (max. 20 MB; JPEG, PNG, WebP, GIF, AVIF) a
-přidává odkazy včetně `popup` režimu. Oba endpointy vyžadují
-`X-API-Token` s libovolným platným tokenem měřidla.
+Webový formulář nahrává fotky (max. 20 MB; JPEG, PNG, WebP, GIF, AVIF),
+přidává odkazy včetně `popup` režimu a zařazuje hudbu z URL do fronty.
+Všechny zápisy vyžadují `X-API-Token` s libovolným platným tokenem měřidla.
+
+Fronta hudby se ukládá do `music_jobs.json` ve volume `content` a zpracovává
+se po jednom na pozadí. `GET /api/emergency/jobs` vrací její stav; hotová
+položka se objeví mezi dlaždicemi. Video se přes web nepřidává.
 
 Obrázky odkazů v režimu `image` (a stránky v `iframe`) se při každém otevření
 popupu načítají s novým cache-busting parametrem, takže API vracející jiný

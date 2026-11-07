@@ -36,6 +36,8 @@
     contentPhotoField: document.getElementById("content-photo-field"),
     contentPhoto: document.getElementById("content-photo"),
     contentUrlField: document.getElementById("content-url-field"),
+    contentUrlLabel: document.getElementById("content-url-label"),
+    contentUrlHelp: document.getElementById("content-url-help"),
     contentUrl: document.getElementById("content-url"),
     contentPopupField: document.getElementById("content-popup-field"),
     contentPopup: document.getElementById("content-popup"),
@@ -48,6 +50,9 @@
     contentStatus: document.getElementById("content-status"),
     contentSubmit: document.getElementById("content-submit"),
     contentCancel: document.getElementById("content-cancel"),
+    downloadQueue: document.getElementById("download-queue"),
+    downloadQueueCount: document.getElementById("download-queue-count"),
+    downloadQueueList: document.getElementById("download-queue-list"),
     mediaDialog: document.getElementById("media-dialog"),
     mediaDialogTitle: document.getElementById("media-dialog-title"),
     mediaDialogBody: document.getElementById("media-dialog-body"),
@@ -107,6 +112,8 @@
   let refreshView = async () => {};
   let emergencyItems = [];
   let emergencyPlayingId = null;
+  let jobPollTimer = null;
+  let jobStatuses = new Map();
 
   const state = {
     points: [],
@@ -984,6 +991,101 @@
     }
   }
 
+  const JOB_STATUS_LABELS = {
+    queued: "Čeká",
+    running: "Stahuje se",
+    done: "Hotovo",
+    error: "Chyba",
+  };
+
+  function activeJobsLabel(count) {
+    if (count === 1) return "1 aktivní";
+    if (count >= 2 && count <= 4) return `${count} aktivní`;
+    return `${count} aktivních`;
+  }
+
+  function buildJobItem(job) {
+    const item = makeNode("li", "download-queue-item");
+    const status = makeNode(
+      "span",
+      `download-queue-status download-queue-status--${job.status}`,
+      JOB_STATUS_LABELS[job.status] || job.status
+    );
+    const body = makeNode("div", "download-queue-body");
+    body.append(makeNode("div", "download-queue-title", job.title || job.url));
+    const meta = [];
+    if (job.subtitle) meta.push(job.subtitle);
+    if (job.url && job.url !== job.title) meta.push(job.url);
+    if (meta.length) {
+      body.append(makeNode("div", "download-queue-meta", meta.join(" · ")));
+    }
+    if (job.error) {
+      body.append(makeNode("div", "download-queue-error", job.error));
+    }
+    item.append(status, body);
+    return item;
+  }
+
+  function renderJobs(jobs) {
+    if (!jobs.length) {
+      el.downloadQueue.hidden = true;
+      el.downloadQueueCount.hidden = true;
+      el.downloadQueueList.replaceChildren();
+      return;
+    }
+    const active = jobs
+      .filter((job) => job.status === "queued" || job.status === "running")
+      .sort((a, b) => (a.created_at || 0) - (b.created_at || 0));
+    const finished = jobs.filter(
+      (job) => job.status !== "queued" && job.status !== "running"
+    );
+    const visible = [...active, ...finished.slice(0, 10)];
+    el.downloadQueue.hidden = false;
+    el.downloadQueueCount.textContent = active.length
+      ? activeJobsLabel(active.length)
+      : "historie";
+    el.downloadQueueCount.hidden = false;
+    const fragment = document.createDocumentFragment();
+    visible.forEach((job) => fragment.append(buildJobItem(job)));
+    el.downloadQueueList.replaceChildren(fragment);
+  }
+
+  function scheduleJobPoll(active) {
+    if (jobPollTimer) {
+      window.clearTimeout(jobPollTimer);
+      jobPollTimer = null;
+    }
+    if (!active) return;
+    jobPollTimer = window.setTimeout(() => {
+      loadJobs();
+    }, 3000);
+  }
+
+  async function loadJobs() {
+    try {
+      const data = await fetchJSON("/api/emergency/jobs");
+      const jobs = Array.isArray(data.jobs) ? data.jobs : [];
+      const previous = jobStatuses;
+      jobStatuses = new Map(jobs.map((job) => [job.id, job.status]));
+      const finishedNow = jobs.some(
+        (job) =>
+          job.status === "done" &&
+          previous.get(job.id) &&
+          previous.get(job.id) !== "done"
+      );
+      renderJobs(jobs);
+      if (finishedNow) await loadEmergency();
+      scheduleJobPoll(
+        jobs.some(
+          (job) => job.status === "queued" || job.status === "running"
+        )
+      );
+    } catch (error) {
+      console.error("Nepodařilo se načíst frontu stahování:", error);
+      scheduleJobPoll(false);
+    }
+  }
+
   function initEmergency() {
     el.overviewView.hidden = true;
     el.detailView.hidden = true;
@@ -1000,6 +1102,7 @@
     el.lastRefresh.textContent = "";
     el.emergencyAudio.loop = true;
     loadEmergency();
+    loadJobs();
   }
 
   function setContentStatus(text, type) {
@@ -1010,11 +1113,19 @@
   }
 
   function syncContentTypeFields() {
-    const isLink = el.contentType.value === "link";
-    el.contentPhotoField.hidden = isLink;
-    el.contentUrlField.hidden = !isLink;
+    const type = el.contentType.value;
+    const isPhoto = type === "photo";
+    const isLink = type === "link";
+    const isMusic = type === "music";
+    el.contentPhotoField.hidden = !isPhoto;
+    el.contentUrlField.hidden = isPhoto;
     el.contentPopupField.hidden = !isLink;
     el.contentThumbField.hidden = !isLink;
+    el.contentUrlLabel.textContent = isMusic ? "URL hudby" : "URL odkazu";
+    el.contentUrlHelp.hidden = !isMusic;
+    el.contentUrlHelp.textContent = isMusic
+      ? "Stažení proběhne na pozadí; průběh uvidíte ve frontě."
+      : "";
   }
 
   function syncContentTokenField(clearManual = false) {
@@ -1104,7 +1215,10 @@
         return;
       }
     } else if (!el.contentUrl.value.trim()) {
-      setContentStatus("Vložte URL odkazu.", "error");
+      setContentStatus(
+        type === "music" ? "Vložte URL hudby." : "Vložte URL odkazu.",
+        "error"
+      );
       el.contentUrl.focus();
       return;
     }
@@ -1129,6 +1243,19 @@
           method: "POST",
           headers: { "X-API-Token": token },
           body: data,
+        });
+      } else if (type === "music") {
+        response = await fetch("/api/emergency/music", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "X-API-Token": token,
+          },
+          body: JSON.stringify({
+            url: el.contentUrl.value.trim(),
+            ...(title ? { title } : {}),
+            ...(subtitle ? { subtitle } : {}),
+          }),
         });
       } else {
         const thumb = el.contentThumb.value.trim();
@@ -1172,10 +1299,7 @@
             "error"
           );
         } else if (response.status === 422) {
-          setContentStatus(
-            "Zkontrolujte zadané údaje (URL, název nebo formát obrázku).",
-            "error"
-          );
+          setContentStatus("Zkontrolujte zadané údaje.", "error");
         } else {
           setContentStatus(
             detail || `Přidání selhalo (HTTP ${response.status}).`,
@@ -1188,12 +1312,21 @@
       const result = await response.json();
       const meterSlug =
         typeof result.meter === "string" ? result.meter : tokenSlug;
+      const queued = type === "music";
       writeStoredToken(meterSlug, token);
       writeLastMeterSlug(meterSlug);
       syncContentTokenField(true);
       closeContentDialog();
-      await loadEmergency();
-      el.lastRefresh.textContent = "Obsah byl přidán.";
+      if (queued) {
+        if (result.job && typeof result.job.id === "string") {
+          jobStatuses.set(result.job.id, result.job.status || "queued");
+        }
+        await loadJobs();
+        el.lastRefresh.textContent = "Hudba byla zařazena do fronty.";
+      } else {
+        await loadEmergency();
+        el.lastRefresh.textContent = "Obsah byl přidán.";
+      }
     } catch (error) {
       console.error("Přidání obsahu selhalo:", error);
       setContentStatus("Přidání se nepodařilo. Zkuste to znovu.", "error");

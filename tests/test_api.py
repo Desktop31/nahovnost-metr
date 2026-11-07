@@ -2,6 +2,7 @@ import json
 import os
 import sqlite3
 import tempfile
+import time
 from pathlib import Path
 
 BASE = Path(tempfile.mkdtemp())
@@ -229,6 +230,82 @@ def test_emergency_link_add_rejects_invalid_url(client, tmp_path, monkeypatch):
         headers=auth("alpha"),
     )
     assert response.status_code == 422
+
+
+def test_music_queue_empty(client, tmp_path, monkeypatch):
+    monkeypatch.setattr(content, "CONTENT_DIR", tmp_path / "content")
+    content.ensure_layout()
+
+    response = client.get("/api/emergency/jobs")
+    assert response.status_code == 200
+    assert response.headers["cache-control"] == "no-store"
+    assert response.json() == {"jobs": []}
+
+
+def test_music_queue_requires_token(client):
+    response = client.post(
+        "/api/emergency/music",
+        json={"url": "https://example.com/song"},
+    )
+    assert response.status_code == 401
+
+
+def test_music_queue_rejects_invalid_url(client):
+    response = client.post(
+        "/api/emergency/music",
+        json={"url": "javascript:alert(1)"},
+        headers=auth("alpha"),
+    )
+    assert response.status_code == 422
+
+
+def test_music_queue_downloads_in_background(client, tmp_path, monkeypatch):
+    monkeypatch.setattr(content, "CONTENT_DIR", tmp_path / "content")
+    content.ensure_layout()
+
+    def fake_download(kind, url, title=None, subtitle=None):
+        assert kind == "music"
+        assert url == "https://example.com/song"
+        return {
+            "id": "feedc0de12345678",
+            "type": "music",
+            "title": title or "Queued song",
+            "subtitle": subtitle,
+            "file": "music/feedc0de12345678.m4a",
+            "thumb": None,
+        }
+
+    monkeypatch.setattr(content, "download", fake_download)
+
+    response = client.post(
+        "/api/emergency/music",
+        json={
+            "url": "https://example.com/song",
+            "title": "Queued song",
+            "subtitle": "Test",
+        },
+        headers=auth("alpha"),
+    )
+    assert response.status_code == 202
+    body = response.json()
+    assert body["meter"] == "alpha"
+    job_id = body["job"]["id"]
+
+    job = None
+    deadline = time.time() + 5
+    while time.time() < deadline:
+        jobs = client.get("/api/emergency/jobs").json()["jobs"]
+        job = next((item for item in jobs if item["id"] == job_id), None)
+        if job and job["status"] in ("done", "error"):
+            break
+        time.sleep(0.05)
+
+    assert job is not None
+    assert job["status"] == "done"
+    assert job["item_id"] == "feedc0de12345678"
+    assert job["title"] == "Queued song"
+    assert job["subtitle"] == "Test"
+    assert job["error"] is None
 
 
 def test_emergency_lists_and_serves_media(client, tmp_path, monkeypatch):

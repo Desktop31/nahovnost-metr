@@ -314,8 +314,9 @@ curl http://localhost:8080/api/meters/$SLUG/readings/all</code></pre>
                 Fotku nebo odkaz přidejte tlačítkem <strong>Přidat</strong>
                 přímo na <a href="/emergency">/emergency</a>; stačí libovolný
                 platný token měřidla a používá se i token uložený v prohlížeči.
-                Hudbu a videa stahuje <code>yt-dlp</code> do volume
-                <code>content</code> přes CLI.
+                Hudbu lze zařadit do fronty stahování tlačítkem
+                <strong>Přidat</strong> (URL); video stahuje
+                <code>yt-dlp</code> do volume <code>content</code> přes CLI.
               </p>
               <pre><code>docker exec -it nahovnost-metr python -m app.content music "https://..."
 docker exec -it nahovnost-metr python -m app.content video "https://..."
@@ -334,10 +335,13 @@ docker exec -it nahovnost-metr python -m app.content list</code></pre>
               </p>
               <p>
                 <code>POST /api/emergency/photos</code> (multipart:
-                <code>file</code>, <code>title</code>, <code>subtitle</code>) a
+                <code>file</code>, <code>title</code>, <code>subtitle</code>),
                 <code>POST /api/emergency/links</code> (JSON: <code>url</code>,
                 <code>title</code>, <code>subtitle</code>, <code>popup</code>,
-                <code>thumb</code>) vyžadují token.
+                <code>thumb</code>) a <code>POST /api/emergency/music</code>
+                (JSON: <code>url</code>, <code>title</code>,
+                <code>subtitle</code>) vyžadují token.
+                <code>GET /api/emergency/jobs</code> vrací stav fronty.
               </p>
 
               <h3>Dokumentace</h3>
@@ -509,6 +513,23 @@ docker exec -it nahovnost-metr python -m app.content list</code></pre>
           </div>
         </div>
 
+        <section class="card download-queue" id="download-queue" hidden>
+          <div class="download-queue-head">
+            <div>
+              <h2>Fronta stahování</h2>
+              <p class="download-queue-note">
+                Hudba se stahuje na pozadí. Video přidávejte přes CLI.
+              </p>
+            </div>
+            <span
+              class="download-queue-count"
+              id="download-queue-count"
+              hidden
+            ></span>
+          </div>
+          <ul class="download-queue-list" id="download-queue-list"></ul>
+        </section>
+
         <p class="overview-status" id="emergency-status">Načítám obsah…</p>
         <section
           class="emergency-grid"
@@ -520,8 +541,8 @@ docker exec -it nahovnost-metr python -m app.content list</code></pre>
           <h2>Zatím žádný obsah</h2>
           <p>
             Fotku nebo odkaz přidejte tlačítkem <strong>Přidat</strong> přímo
-            na této stránce. Hudbu a video přidejte příkazem v kontejneru;
-            fotku lze nahrát i tam.
+            na této stránce. Hudbu lze zařadit do fronty stahování; video a
+            ostatní obsah přidejte příkazem v kontejneru.
           </p>
           <pre><code>docker exec -it nahovnost-metr python -m app.content music "https://..."
 docker exec -it nahovnost-metr python -m app.content video "https://..."
@@ -617,6 +638,7 @@ docker exec -it nahovnost-metr python -m app.content photo /tmp/foto.jpg --title
             <select id="content-type" class="input">
               <option value="photo">Fotka</option>
               <option value="link">Odkaz</option>
+              <option value="music">Hudba</option>
             </select>
           </div>
 
@@ -634,13 +656,14 @@ docker exec -it nahovnost-metr python -m app.content photo /tmp/foto.jpg --title
           </div>
 
           <div class="form-field" id="content-url-field" hidden>
-            <label for="content-url">URL odkazu</label>
+            <label for="content-url" id="content-url-label">URL odkazu</label>
             <input
               type="url"
               class="input"
               id="content-url"
               placeholder="https://..."
             />
+            <p class="form-help" id="content-url-help" hidden></p>
           </div>
 
           <div class="form-field" id="content-popup-field" hidden>

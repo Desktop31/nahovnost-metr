@@ -26,7 +26,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator
 
-from . import config, content, db
+from . import config, content, db, music_queue
 from .config import ConfigError, Meter
 
 mimetypes.add_type("font/woff2", ".woff2")
@@ -49,7 +49,11 @@ def _validate_config() -> None:
 async def lifespan(app: FastAPI):
     _validate_config()
     db.init_db()
-    yield
+    music_queue.start_worker()
+    try:
+        yield
+    finally:
+        music_queue.stop_worker()
 
 
 app = FastAPI(
@@ -184,6 +188,12 @@ class LinkIn(BaseModel):
     subtitle: str | None = Field(default=None, max_length=200)
     popup: Literal["image", "video", "iframe"] | None = None
     thumb: str | None = Field(default=None, max_length=2000)
+
+
+class MusicIn(BaseModel):
+    url: str = Field(min_length=1, max_length=2000)
+    title: str | None = Field(default=None, max_length=200)
+    subtitle: str | None = Field(default=None, max_length=200)
 
 
 @app.get("/api/health")
@@ -358,6 +368,41 @@ def add_emergency_link(
             detail=str(error),
         ) from error
     return {"id": item["id"], "meter": meter.slug}
+
+
+@app.post(
+    "/api/emergency/music",
+    status_code=status.HTTP_202_ACCEPTED,
+)
+def add_emergency_music(
+    payload: MusicIn,
+    meter: Meter = Depends(authorized_any_meter),
+) -> dict:
+    """Queue a music download for the background worker."""
+    if not content.is_http_url(payload.url):
+        raise HTTPException(
+            status_code=422,
+            detail="URL must start with http:// or https://.",
+        )
+    try:
+        job = music_queue.enqueue_music(
+            payload.url, payload.title, payload.subtitle
+        )
+    except ValueError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
+    except music_queue.QueueError as error:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=str(error),
+        ) from error
+    return {"id": job["id"], "meter": meter.slug, "job": job}
+
+
+@app.get("/api/emergency/jobs")
+def emergency_jobs(response: Response) -> dict:
+    """Public queue status for music downloads."""
+    response.headers["Cache-Control"] = "no-store"
+    return {"jobs": music_queue.list_jobs()}
 
 
 @app.get("/media/{media_path:path}", include_in_schema=False)

@@ -111,6 +111,11 @@ def _is_http_url(value: Any) -> bool:
     return parsed.scheme in {"http", "https"} and bool(parsed.netloc)
 
 
+def is_http_url(value: Any) -> bool:
+    """Public validator shared with the music download queue."""
+    return _is_http_url(value)
+
+
 def _clean_media_path(value: Any, kind: str) -> str | None:
     if not isinstance(value, str):
         return None
