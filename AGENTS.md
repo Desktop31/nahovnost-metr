@@ -141,7 +141,24 @@ METERS_CONFIG=data/meters.json DB_PATH=data/readings.db \
   holds `meters.json` and the SQLite WAL files; `/content` holds emergency media
   and `index.json`.
 - Data and `meters.json` live in the host directory `${NM_HOME}/data`; emergency
-  content lives in the named volume `content`. The image installs `ffmpeg`,
-  `yt-dlp` and `Deno` (the JS runtime used by yt-dlp) for the CLI.
-  `docker compose down -v` removes the `content` volume
-  (and all downloaded media) but not the host data directory.
+  content lives in the `content` volume or a bind-mounted `CONTENT_DIR`. The
+  content directory must be writable by uid 10001; photos are copied with
+  `copyfile` so metadata preservation cannot fail on NFS bind mounts. The image
+  installs `ffmpeg`, `yt-dlp` and `Deno` (the JS runtime used by yt-dlp) for the
+  CLI. `docker compose down -v` removes the `content` volume (and all downloaded
+  media) but not the host data directory.
+
+## Git workflow
+
+- Commit after each complete, tested logical change. Do not leave finished
+  work uncommitted when handing back to the user.
+- Messages follow `type: short imperative summary` (`feat`, `fix`,
+  `refactor`, `test`, `docs`, `chore`). Add a body only when the reason or
+  trade-off is not obvious from the diff.
+- One logical change per commit; keep unrelated edits out of the staging
+  area.
+- Never stage `.env`. Never commit API keys, generated media, or build output.
+- Never force-push, never rewrite history on shared branches, and never
+  bypass hooks with `--no-verify` unless the user explicitly asks.
+- Multi-step tasks get multiple commits as each step completes, not one
+  catch-all commit at the end.
