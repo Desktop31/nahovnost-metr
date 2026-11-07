@@ -38,7 +38,7 @@ class MeterConfig(BaseModel):
     name: str = Field(min_length=1, max_length=80)
     description: str | None = Field(default=None, max_length=240)
     color: str | None = Field(default=None)
-    token: str = Field(min_length=16, max_length=256)
+    token: str = Field(min_length=4, max_length=256)
 
     @field_validator("name")
     @classmethod
@@ -74,8 +74,8 @@ class MeterConfig(BaseModel):
         value = value.strip()
         if any(char.isspace() for char in value):
             raise ValueError("token must not contain whitespace")
-        if len(value) < 16:
-            raise ValueError("token must be at least 16 characters long")
+        if len(value) < 4:
+            raise ValueError("token must be at least 4 characters long")
         return value
 
 
