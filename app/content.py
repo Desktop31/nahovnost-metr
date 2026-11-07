@@ -364,7 +364,9 @@ def add_photo(
     relative = f"photo/{item_id}{extension}"
     destination = CONTENT_DIR / relative
     try:
-        shutil.copy2(source_path, destination)
+        # copyfile copies data only. copystat/copymode fail on some NFS
+        # bind mounts (the file is created, then metadata copying raises).
+        shutil.copyfile(source_path, destination)
     except OSError as error:
         raise ContentError(f"Cannot copy photo: {error}") from error
 
