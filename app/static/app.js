@@ -686,6 +686,22 @@
     );
   }
 
+  let freshMediaCounter = 0;
+
+  function freshMediaUrl(url) {
+    try {
+      freshMediaCounter += 1;
+      const parsed = new URL(url, window.location.href);
+      parsed.searchParams.set(
+        "_nm",
+        `${Date.now()}-${freshMediaCounter}`
+      );
+      return parsed.href;
+    } catch (error) {
+      return url;
+    }
+  }
+
   function emergencyTypeLabel(item) {
     if (item.type === "link" && item.popup) {
       if (item.popup === "image") return "Fotka";
@@ -793,7 +809,8 @@
 
     if (popup === "image") {
       const image = document.createElement("img");
-      image.src = item.url;
+      image.src =
+        item.type === "link" ? freshMediaUrl(item.url) : item.url;
       image.alt = item.title;
       image.decoding = "async";
       image.addEventListener("error", () => {
@@ -822,7 +839,7 @@
     } else if (popup === "iframe") {
       const frame = document.createElement("iframe");
       frame.className = "media-dialog-iframe";
-      frame.src = item.url;
+      frame.src = freshMediaUrl(item.url);
       frame.title = item.title;
       frame.loading = "lazy";
       frame.setAttribute("allowfullscreen", "");
@@ -881,7 +898,12 @@
     if (item.thumb) {
       const image = document.createElement("img");
       image.className = "emergency-tile-media";
-      image.src = item.thumb;
+      image.src =
+        item.type === "link" &&
+        item.popup === "image" &&
+        item.thumb === item.url
+          ? freshMediaUrl(item.thumb)
+          : item.thumb;
       image.alt = "";
       image.loading = "lazy";
       image.decoding = "async";

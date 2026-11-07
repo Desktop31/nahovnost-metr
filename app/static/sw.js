@@ -1,6 +1,6 @@
 /* Service worker for Nahovnost metr. */
 
-const CACHE_NAME = "nahovnost-v6";
+const CACHE_NAME = "nahovnost-v7";
 const APP_SHELL = [
   "/",
   "/emergency",

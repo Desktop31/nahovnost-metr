@@ -95,6 +95,10 @@ METERS_CONFIG=data/meters.json DB_PATH=data/readings.db \
 - `/emergency` has a **Přidat** dialog for photo uploads and links. It accepts
   any valid meter token and shares the stored-token / last-meter behavior with
   the **+** reading form; music/video remain CLI-only.
+- Link popup images and iframes use `freshMediaUrl` (a unique `_nm` query
+  parameter) on every open so rotating image APIs return a new image. An
+  image-popup tile preview whose `thumb` equals its `url` is cache-busted on
+  each render too.
 - Follow the available design-system reference. It is intentionally implemented
   without Tailwind/npm: Material 3 tokens live in `app/static/style.css` under
   `:root` and `.dark`, theme defaults to the system preference, and the choice

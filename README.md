@@ -197,6 +197,11 @@ Webový formulář nahrává fotky (max. 20 MB; JPEG, PNG, WebP, GIF, AVIF) a
 přidává odkazy včetně `popup` režimu. Oba endpointy vyžadují
 `X-API-Token` s libovolným platným tokenem měřidla.
 
+Obrázky odkazů v režimu `image` (a stránky v `iframe`) se při každém otevření
+popupu načítají s novým cache-busting parametrem, takže API vracející jiný
+obrázek při každém requestu funguje i po opakovaném otevření. Náhled dlaždice
+se obnoví při každém vykreslení, pokud je stejný jako cíl odkazu.
+
 `GET /api/emergency` vrací veřejný seznam položek s `url`, `popup` a `thumb`;
 soubory jsou dostupné pod `/media/...`. Index ani cesty mimo `music/`, `video/`,
 `photo/` a `thumbs/` se neposílají. Video odpovídá na HTTP range requesty, takže
